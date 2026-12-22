@@ -90,6 +90,8 @@ static int recv_all(int s, void *buf, int len) {
     return 1;
 }
 
+static int sent;
+
 /* sambung ke server dan kirim satu baris perintah */
 static int request(const char *cmd) {
     struct sockaddr_in a;
@@ -103,7 +105,7 @@ static int request(const char *cmd) {
         sceNetInetClose(s);
         return -1;
     }
-    sceNetInetSend(s, cmd, strlen(cmd), 0);
+    sent = (int)sceNetInetSend(s, cmd, strlen(cmd), 0);
     return s;
 }
 
@@ -286,6 +288,7 @@ static void search(void) {
     s = request(cmd);
     if (s < 0) { message("Server tidak bisa dihubungi."); return; }
     count = 0;
+    { char t[48]; sprintf(t, "Terkirim %d, menunggu...", sent); notice("Mencari", t); }
     if (recv_all(s, &n, 1) && n <= 5)
         for (i = 0; i < n; i++) {
             memset(name[i], 0, sizeof(name[i]));
@@ -295,6 +298,7 @@ static void search(void) {
                 !recv_all(s, &len, 4) || len > MAX_JPEG || !recv_all(s, jpg, len)) break;
             if (len) draw_thumb(thumb[i], jpg, len);
             count++;
+            { char t[32]; sprintf(t, "Diterima %d", count); notice("Mencari", t); }
         }
     sceNetInetClose(s);
     if (count) results();
