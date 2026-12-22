@@ -131,7 +131,6 @@ static unsigned int key(void) {
 #define TW 72
 #define TH 40
 
-static unsigned int thumb[5][TW * TH];
 static char name[5][55], dur[5][9];
 
 static void rect(int x, int y, int w, int h, unsigned int c) {
@@ -228,42 +227,16 @@ static void play(int index) {
     if (!frames && !stopped) message("Video gagal diputar. Cek log server.");
 }
 
-static void draw_thumb(unsigned int *dst, unsigned char *data, int len) {
-    struct jpeg_decompress_struct d;
-    struct err_mgr err;
-    unsigned char line[TW * 3], *row = line;
-    unsigned int x, y;
-    d.err = jpeg_std_error(&err.pub);
-    err.pub.error_exit = on_jpeg_error;
-    if (setjmp(err.jump)) { jpeg_destroy_decompress(&d); return; }
-    jpeg_create_decompress(&d);
-    jpeg_mem_src(&d, data, len);
-    jpeg_read_header(&d, TRUE);
-    d.out_color_space = JCS_RGB;
-    jpeg_start_decompress(&d);
-    if (d.output_width == TW && d.output_height == TH) {
-        while ((y = d.output_scanline) < TH) {
-            jpeg_read_scanlines(&d, &row, 1);
-            for (x = 0; x < TW; x++)
-                dst[y * TW + x] = 0xFF000000u | (line[x*3+2] << 16) | (line[x*3+1] << 8) | line[x*3];
-        }
-        jpeg_finish_decompress(&d);
-    }
-    jpeg_destroy_decompress(&d);
-}
-
 static void results(void) {
-    int sel = 0, i, y;
+    int sel = 0, i;
     while (running) {
         unsigned int k;
         begin(query);
         for (i = 0; i < count; i++) {
             int top = 33 + i * 44;
             if (i == sel) { rect(6, top - 2, 468, 44, ACC); rect(9, top, 463, 40, CARD); }
-            for (y = 0; y < TH; y++)
-                memcpy(&vram[back][(top + y) * 512 + 10], &thumb[i][y * TW], TW * 4);
-            text(90, top + 9, WHITE, name[i]);
-            text(90, top + 25, i == sel ? ACC : GREY, dur[i]);
+            text(22, top + 9, WHITE, name[i]);
+            text(22, top + 25, i == sel ? ACC : GREY, dur[i]);
         }
         icon(20, 260, 0, "Putar");
         icon(100, 260, 1, "Kembali");
@@ -278,29 +251,30 @@ static void results(void) {
 }
 
 static void search(void) {
-    char cmd[80];
-    unsigned char n = 0;
-    unsigned int len;
-    int s, i;
+    static char list[1024];
+    char cmd[80], *p, *t;
+    int s, got = 0;
 
     notice("Mencari...", query);
     sprintf(cmd, "S %s\n", query);
     s = request(cmd);
     if (s < 0) { message("Server tidak bisa dihubungi."); return; }
-    count = 0;
-    { char t[48]; sprintf(t, "Terkirim %d, menunggu...", sent); notice("Mencari", t); }
-    if (recv_all(s, &n, 1) && n <= 5)
-        for (i = 0; i < n; i++) {
-            memset(name[i], 0, sizeof(name[i]));
-            memset(dur[i], 0, sizeof(dur[i]));
-            memset(thumb[i], 0, sizeof(thumb[i]));
-            if (!recv_all(s, name[i], 54) || !recv_all(s, dur[i], 8) ||
-                !recv_all(s, &len, 4) || len > MAX_JPEG || !recv_all(s, jpg, len)) break;
-            if (len) draw_thumb(thumb[i], jpg, len);
-            count++;
-            { char t[32]; sprintf(t, "Diterima %d", count); notice("Mencari", t); }
-        }
+    while (got < (int)sizeof(list) - 1) {
+        int room = sizeof(list) - 1 - got;
+        int n = (int)sceNetInetRecv(s, list + got, room, 0);
+        if (n <= 0 || n > room) break;
+        got += n;
+    }
     sceNetInetClose(s);
+    list[got] = 0;
+    count = 0;
+    for (p = strtok(list, "\n"); p && count < 5; p = strtok(NULL, "\n")) {
+        t = strchr(p, '\t');
+        if (t) *t++ = 0;
+        snprintf(name[count], sizeof(name[0]), "%s", p);
+        snprintf(dur[count], sizeof(dur[0]), "%s", t ? t : "");
+        count++;
+    }
     if (count) results();
     else message("Tidak ada hasil. Cek log server.");
 }
