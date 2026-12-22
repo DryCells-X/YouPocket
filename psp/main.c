@@ -89,7 +89,7 @@ static int recv_all(int s, void *buf, int len) {
 static void play(const char *ip, int port, int channel) {
     struct sockaddr_in a;
     SceCtrlData pad;
-    int ab = 0;
+    int ab = 0, frames = 0;
     int s = socket(AF_INET, SOCK_STREAM, 0);
     if (s < 0) return;
     memset(&a, 0, sizeof(a));
@@ -111,12 +111,14 @@ static void play(const char *ip, int port, int channel) {
         if (pad.Buttons & PSP_CTRL_CIRCLE) break;
         if (!recv_all(s, &len, 4) || len == 0 || len > MAX_JPEG) break;
         if (!recv_all(s, jpg, len) || !recv_all(s, audio[ab], AUDIO_LEN)) break;
-        show_frame(jpg, len);
+        show_frame(jpg, len); frames++;
         sceAudioOutputPannedBlocking(channel, PSP_AUDIO_VOLUME_MAX,
                                      PSP_AUDIO_VOLUME_MAX, audio[ab]);
         ab ^= 1;
     }
     close(s);
+    pspDebugScreenInit();
+    pspDebugScreenPrintf("Berhenti. Frame: %d\n", frames);
 }
 
 static int net_start(void) {
@@ -157,7 +159,7 @@ int main(void) {
         } while (running && !(pad.Buttons & PSP_CTRL_CROSS));
         if (!running) break;
         play(ip, port, channel);
-        sceKernelDelayThread(300 * 1000);
+        sceKernelDelayThread(10 * 1000 * 1000);
         pspDebugScreenInit();
     }
     sceAudioChRelease(channel);
