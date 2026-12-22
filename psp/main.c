@@ -15,6 +15,7 @@
 #include <string.h>
 #include <setjmp.h>
 #include <errno.h>
+#include <pspnet_inet.h>
 #include <jpeglib.h>
 
 PSP_MODULE_INFO("PSPTube", 0, 1, 0);
@@ -81,8 +82,8 @@ static int total, last_n, last_err;
 static int recv_all(int s, void *buf, int len) {
     char *p = buf;
     while (len > 0) {
-        int n = recv(s, p, len, 0);
-        if (n <= 0) { last_n = n; last_err = errno; return 0; }
+        int n = (int)sceNetInetRecv(s, p, len, 0);
+        if (n <= 0 || n > len) { last_n = n; last_err = sceNetInetGetErrno(); return 0; }
         total += n;
         p += n;
         len -= n;
@@ -94,16 +95,16 @@ static void play(const char *ip, int port, int channel) {
     struct sockaddr_in a;
     SceCtrlData pad;
     int ab = 0, frames = 0;
-    int s = socket(AF_INET, SOCK_STREAM, 0);
+    int s = sceNetInetSocket(AF_INET, SOCK_STREAM, 0);
     if (s < 0) return;
     memset(&a, 0, sizeof(a));
     a.sin_family = AF_INET;
     a.sin_port = htons(port);
     a.sin_addr.s_addr = inet_addr(ip);
     pspDebugScreenPrintf("Menghubungi %s:%d ...\n", ip, port);
-    if (connect(s, (struct sockaddr *)&a, sizeof(a)) < 0) {
+    if (sceNetInetConnect(s, (struct sockaddr *)&a, sizeof(a)) < 0) {
         pspDebugScreenPrintf("Gagal. Cek server dan server.txt\n");
-        close(s);
+        sceNetInetClose(s);
         return;
     }
     pspDebugScreenPrintf("Tersambung, memuat video...\n");
@@ -121,7 +122,7 @@ static void play(const char *ip, int port, int channel) {
                                      PSP_AUDIO_VOLUME_MAX, audio[ab]);
         ab ^= 1;
     }
-    close(s);
+    sceNetInetClose(s);
     pspDebugScreenInit();
     pspDebugScreenPrintf("Berhenti. Frame: %d\nByte: %d n: %d err: %d\n", frames, total, last_n, last_err);
 }
