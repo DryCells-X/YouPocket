@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <setjmp.h>
+#include <errno.h>
 #include <jpeglib.h>
 
 PSP_MODULE_INFO("PSPTube", 0, 1, 0);
@@ -75,11 +76,14 @@ static void show_frame(unsigned char *data, int len) {
     jpeg_destroy_decompress(&d);
 }
 
+static int total, last_n, last_err;
+
 static int recv_all(int s, void *buf, int len) {
     char *p = buf;
     while (len > 0) {
         int n = recv(s, p, len, 0);
-        if (n <= 0) return 0;
+        if (n <= 0) { last_n = n; last_err = errno; return 0; }
+        total += n;
         p += n;
         len -= n;
     }
@@ -104,6 +108,7 @@ static void play(const char *ip, int port, int channel) {
     }
     pspDebugScreenPrintf("Tersambung, memuat video...\n");
 
+    total = 0; last_n = 1; last_err = 0;
     /* tiap paket: [4 byte ukuran JPEG][JPEG][AUDIO_LEN byte PCM] */
     while (running) {
         unsigned int len;
@@ -118,7 +123,7 @@ static void play(const char *ip, int port, int channel) {
     }
     close(s);
     pspDebugScreenInit();
-    pspDebugScreenPrintf("Berhenti. Frame: %d\n", frames);
+    pspDebugScreenPrintf("Berhenti. Frame: %d\nByte: %d n: %d err: %d\n", frames, total, last_n, last_err);
 }
 
 static int net_start(void) {
