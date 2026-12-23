@@ -269,6 +269,13 @@ def account(action):
         return simpan_playlist(entries[int(action[7:])])
     if action.startswith("ikuti "):
         return ikuti(entries[int(action[6:])])
+    if action.startswith("buka "):             # video dari channel yang diikuti
+        old = read_list(LANGGANAN)
+        n = int(action[5:])
+        if not 0 <= n < len(old):
+            return "GAGAL"
+        chan[0] = old[n]["url"]
+        return "OK"
     if action.startswith("berhenti "):
         with lock:
             old = read_list(LANGGANAN)

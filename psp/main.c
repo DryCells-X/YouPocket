@@ -19,6 +19,7 @@
 #include "lang.h"
 #include "font.h"
 #include "images.h"
+#include "images_ui.h"
 #include "kontrol.h"
 
 PSP_MODULE_INFO("YouPocket", 0, 1, 4);
@@ -311,28 +312,21 @@ static void draw_tint(const Image_ *m, int x, int y, unsigned int tint) {
 
 static void draw(const Image_ *m, int x, int y) { draw_tint(m, x, y, 0); }
 
-/* tombol gelap diberi alas terang supaya terlihat */
+/* X O kotak segitiga warna asli; tombol lain mengikuti tema */
 static int button(const Image_ *m, int x, int y) {
-    if (m->w > 18) rect(x - 1, y - 1, m->w + 2, m->h + 2, 0xFFAA9999u);
-    draw(m, x, y);
+    int face = m == &UI_BTN_X || m == &UI_BTN_O || m == &UI_BTN_SQUARE || m == &UI_BTN_TRIANGLE;
+    draw_tint(m, x, y, face ? 0 : ACC);
     return x + m->w + 3;
 }
 
 static void icon(int x, int y, int type, const char *label) {
-    const Image_ *m[4] = { &BTN_X, &BTN_O, &BTN_SQUARE, &BTN_TRIANGLE };
+    const Image_ *m[4] = { &UI_BTN_X, &UI_BTN_O, &UI_BTN_SQUARE, &UI_BTN_TRIANGLE };
     draw(m[type], x - 9, y - 9);
     text(x + 13, y - 3, WHITE, label);
 }
 
 static void logo(int x, int y, int s) {
-    draw_tint(s > 2 ? &LOGO_BIG : &LOGO_SMALL, x, y, ACC);
-}
-
-/* not balok, digambar kode */
-static void note(int x, int y, unsigned int c) {
-    fill(x + 10, y + 1, 2, 12, c);
-    fill(x + 12, y + 1, 3, 3, c);
-    rect(x + 3, y + 10, 9, 6, c);
+    draw_tint(s > 2 ? &UI_LOGO_BIG : &UI_LOGO_SMALL, x, y, ACC);
 }
 
 /* sub == 0 berarti tampilkan tab */
@@ -352,36 +346,27 @@ static void begin(const char *sub) {
         return;
     }
     {
-        const Image_ *img[P_COUNT] = { &TAB_HOME, 0, &TAB_SEARCH, &TAB_LIBRARY, &TAB_SETTINGS };
+        const Image_ *img[P_COUNT] = { &UI_TAB_HOME, &UI_TAB_MUSIC, &UI_TAB_SEARCH, &UI_TAB_LIBRARY, &UI_TAB_SETTINGS };
         int total = 0;
         for (i = 0; i < P_COUNT; i++) total += width(TR[names[i]][lang]) + 38;
         for (i = 0, x = 46; i < P_COUNT; i++) {
             const char *s = TR[names[i]][lang];
             int label = total <= 434 || i == tab, w = 16 + (label ? width(s) + 4 : 0);
             if (i == tab) rect(x - 6, 5, w + 12, 20, ACC);
-            if (img[i]) draw_tint(img[i], x, 7, i == tab ? WHITE : ACC);
-            else note(x, 7, i == tab ? WHITE : ACC);
+            draw_tint(img[i], x, 7, i == tab ? WHITE : ACC);
             if (label) text(x + 20, 11, i == tab ? WHITE : GREY, s);
             x += w + 18;
         }
     }
 }
 
-/* tombol START digambar sendiri supaya tulisannya terbaca; mengembalikan posisi berikutnya */
-static int start_chip(int x, int y) {
-    rect(x, y, 41, 16, 0xFFEEEEEEu);
-    text(x + 3, y + 4, 0xFF201010u, "START");
-    return x + 45;
-}
-
-/* tombol berbentuk pil, mengembalikan posisi berikutnya */
 static int pill(int x, const char *key_name, const char *label) {
-    if (!strcmp(key_name, "L/R")) x = button(&BTN_R, button(&BTN_L, x, pill_y), pill_y);
-    else if (!strcmp(key_name, "START")) x = start_chip(x, pill_y);
-    else x = button(!strcmp(key_name, "X") ? &BTN_X : !strcmp(key_name, "O") ? &BTN_O :
-                    !strcmp(key_name, "[]") ? &BTN_SQUARE :
-                    !strcmp(key_name, "SELECT") ? &BTN_SELECT :
-                    &BTN_TRIANGLE, x, pill_y);
+    if (!strcmp(key_name, "L/R")) x = button(&UI_BTN_R, button(&UI_BTN_L, x, pill_y), pill_y);
+    else if (!strcmp(key_name, "START")) x = button(&UI_BTN_START, x, pill_y);
+    else x = button(!strcmp(key_name, "X") ? &UI_BTN_X : !strcmp(key_name, "O") ? &UI_BTN_O :
+                    !strcmp(key_name, "[]") ? &UI_BTN_SQUARE :
+                    !strcmp(key_name, "SELECT") ? &UI_BTN_SELECT :
+                    &UI_BTN_TRIANGLE, x, pill_y);
     text(x + 1, pill_y + 6, WHITE, label);
     return x + width(label) + 12;
 }
@@ -657,23 +642,23 @@ static void overlay(int index, int frames, int paused) {
         text(tx, 206, GREY, t);
     }
 
-    draw(&IC_PREV, 182, 231);
-    draw_tint(&IC_CIRCLE, 224, 226, ACC);
-    draw(paused ? &IC_PLAY : &IC_PAUSE, 229, 231);
-    draw(&IC_NEXT, 276, 231);
+    draw_tint(&UI_IC_PREV, 184, 232, ACC);
+    draw_tint(paused ? &UI_IC_PLAY : &UI_IC_PAUSE, 225, 227, ACC);
+    draw_tint(&UI_IC_NEXT, 276, 232, ACC);
 
-    button(&BTN_L, 146, 233);
-    button(&BTN_R, 306, 233);
-    start_chip(374, 201);
-    text(420, 206, WHITE, _(MENU));
-    sprintf(t, "< %ds", lompat);
-    text(90, 239, GREY, t);
-    sprintf(t, "%ds >", lompat);
-    text(348, 239, GREY, t);
-    button(&BTN_SELECT, 186, 200);
-    text(218, 206, GREY, subtitle ? sub_code : "Sub OFF");
-    button(&BTN_SQUARE, 312, 200);
-    text(334, 206, GREY, hemat ? "180p" : "272p");
+    button(&UI_BTN_L, 146, 233);
+    button(&UI_BTN_R, 306, 233);
+    button(&UI_BTN_START, 370, 200);
+    text(410, 206, WHITE, _(MENU));
+    sprintf(t, "%ds", lompat);
+    button(&UI_BTN_LEFT, 84, 233);
+    text(106, 239, GREY, t);
+    text(350, 239, GREY, t);
+    button(&UI_BTN_RIGHT, 374, 233);
+    button(&UI_BTN_SELECT, 176, 200);
+    text(215, 206, GREY, subtitle ? sub_code : "Sub OFF");
+    button(&UI_BTN_SQUARE, 290, 200);
+    text(312, 206, GREY, hemat ? "180p" : "272p");
     pill_y = 250;
     pill(16, "X", paused ? _(PLAY) : _(PAUSE));
     pill(372, "O", _(BACK));
@@ -1701,20 +1686,78 @@ static void settings(void) {
     }
 }
 
-/* ikon antrean dan pustaka, digambar kode */
-static void icon_queue(int x, int y) {
-    int i;
-    for (i = 0; i < 3; i++) {
-        rect(x, y + 6 + i * 14, 8, 8, ACC);
-        fill(x + 14, y + 8 + i * 14, 34, 4, ACC);
+static int confirm(const char *what);
+static void open_list(const char *what);
+
+/* halaman Diikuti: tombol "Video terbaru" / "Channel" dan daftar channel */
+static void following(void) {
+    static char buf[4096], act[24], reply[128];
+    const char *item[40];
+    int value[40], n = 0, sel = -1, seg = 0, len, s, i, reload = 1;
+    char *p, *t;
+    release();
+    while (running) {
+        unsigned int k;
+        if (reload) {
+            reload = n = len = 0;
+            s = request("M subs\n");
+            if (s < 0) { message(_(NO_SERVER)); return; }
+            got = 0;
+            while (len < (int)sizeof(buf) - 1 && recv_wait(s, buf + len, 1)) len++;
+            sceNetInetClose(s);
+            buf[len] = 0;
+            for (p = strtok(buf, "\n"); p && n < 40; p = strtok(NULL, "\n")) {
+                if (!(t = strchr(p, '\t'))) continue;
+                *t++ = 0;
+                value[n] = atoi(p);
+                item[n++] = t;
+            }
+            if (sel >= n) sel = n - 1;
+        }
+        begin(_(FOLLOWING));
+        for (i = 0; i < 2; i++) {
+            const char *label = i ? _(CHANNEL) : _(NEWEST);
+            int x = 8 + i * 236;
+            if (sel < 0 && seg == i) rect(x - 2, 32, 232, 28, WHITE);
+            rect(x, 34, 228, 24, i == seg ? ACC : CARD);
+            text(x + 114 - width(label) / 2, 42, WHITE, label);
+        }
+        for (i = (sel < 0 ? 0 : sel / 8 * 8); i < n && i < (sel < 0 ? 0 : sel / 8 * 8) + 8; i++) {
+            int y = 66 + (i % 8) * 22;
+            if (i == sel) rect(6, y - 2, 468, 23, ACC);
+            rect(8, y, 464, 19, CARD);
+            text(18, y + 6, WHITE, item[i]);
+        }
+        if (!n) text(18, 74, GREY, _(NO_FOLLOW));
+        pill(pill(pill(8, "X", _(SELECT_)), "[]", _(UNFOLLOW)), "O", _(BACK));
+        flip();
+        k = key();
+        if (k & PSP_CTRL_CIRCLE) break;
+        if (sel < 0 && (k & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT))) seg ^= 1;
+        if ((k & PSP_CTRL_DOWN) && sel < n - 1) { sel++; seg = 1; }
+        if ((k & PSP_CTRL_UP) && sel >= 0) sel--;
+        if ((k & PSP_CTRL_SQUARE) && sel >= 0 && confirm(_(Q_UNFOLLOW))) {
+            sprintf(act, "berhenti %d", value[sel]);
+            ask(act, reply);
+            reload = 1;
+        }
+        if (!(k & PSP_CTRL_CROSS)) continue;
+        if (sel < 0 && seg) { if (n) sel = 0; continue; }
+        if (sel < 0) {                          /* 4 video terbaru tiap channel */
+            strcpy(last, "@subs");
+            count = at_end = 0;
+            fetch();
+            if (count) results();
+            else message(reason(_(NO_FOLLOW)));
+        } else {
+            sprintf(act, "buka %d", value[sel]);
+            ask(act, reply);
+            if (!strcmp(reply, "OK")) open_list("@ch");
+            else message(reason(_(FAILED)));
+        }
+        release();
     }
-}
-static void icon_vault(int x, int y) {
-    fill(x + 2, y + 6, 9, 36, ACC);
-    fill(x + 14, y + 2, 9, 40, ACC);
-    fill(x + 26, y + 10, 9, 32, ACC);
-    fill(x + 38, y + 6, 9, 36, ACC);
-    fill(x, y + 44, 49, 4, ACC);
+    release();
 }
 
 /* ikon koleksi: hati, jam, putar, antrean, gamepad, pustaka */
@@ -1732,10 +1775,8 @@ static void library(void) {
         for (i = 0; i < 6; i++) {
             int x = 11 + (i % 3) * 156, y = 37 + (i / 3) * 108;
             rect(x, y, 146, 98, CARD);
-            if (i == 3) icon_queue(x + 49, y + 16);
-            else if (i == 5) icon_vault(x + 49, y + 16);
-            else {
-                const Image_ *m[5] = { &LIB_FAVORITE, &LIB_HISTORY, &LIB_CONTINUE, &LIB_MUSIC, &LIB_GAMING };
+            {
+                const Image_ *m[6] = { &UI_LIB_FAVORITE, &UI_LIB_HISTORY, &UI_LIB_CONTINUE, &UI_LIB_QUEUE, &UI_LIB_GAMING, &UI_LIB_VAULT };
                 draw_tint(m[i], x + 49, y + 16, ACC);
             }
             text(x + 73 - width(title[i]) / 2, y + 76, WHITE, title[i]);
@@ -1748,13 +1789,7 @@ static void library(void) {
         if (k & PSP_CTRL_RIGHT) sel = (sel + 1) % 6;
         if (k & (PSP_CTRL_UP | PSP_CTRL_DOWN)) sel = (sel + 3) % 6;
         if (k & PSP_CTRL_CROSS) {
-            if (sel == 0) {                     /* 4 video terbaru tiap channel yang diikuti */
-                strcpy(last, "@subs");
-                count = at_end = 0;
-                fetch();
-                if (count) results();
-                else message(reason(_(NO_FOLLOW)));
-            }
+            if (sel == 0) following();
             else if (sel == 1) open_list("@his");
             else if (sel == 2) open_list("@res");
             else if (sel == 3) open_list("@q");

@@ -129,6 +129,8 @@ X(ALREADY, "Already followed", "Sudah diikuti", "Уже в подписках", 
 X(MORE, "More", "Lainnya", "Ещё", "Mehr", "その他") \
 X(SUBS_NEW, "New from channels", "Video langganan", "Новое из подписок", "Neues aus Abos", "新着動画") \
 X(SUBS_MANAGE, "Followed channels", "Kelola langganan", "Мои подписки", "Meine Abos", "フォロー中一覧") \
+X(NEWEST, "Latest videos", "Video terbaru", "Новые видео", "Neue Videos", "最新動画") \
+X(UNFOLLOW, "Unfollow", "Berhenti ikuti", "Отписаться", "Entfolgen", "解除") \
 X(Q_UNFOLLOW, "Unfollow this channel?", "Berhenti mengikuti channel ini?", "Отписаться?", "Nicht mehr folgen?", "フォローを解除しますか") \
 X(PLAYLIST_FIND, "Search playlist", "Cari playlist", "Поиск плейлиста", "Playlist suchen", "再生リストを検索") \
 X(STATS, "Statistics", "Statistik", "Статистика", "Statistik", "統計") \
