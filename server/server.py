@@ -2,6 +2,7 @@
 """Server YouPocket. Butuh: ffmpeg, nodejs, yt-dlp[default]."""
 import json
 import os
+import re
 import socket
 import struct
 import subprocess
@@ -14,7 +15,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
-VERSI = "1.8.4"
+VERSI = "1.8.5"
 PORT = 8000
 PAGE = 6
 FPS = 15
@@ -25,7 +26,7 @@ lock = threading.Lock()
 query, entries = None, []   # pencarian terakhir
 urls = {}                   # cache alamat video: url -> (waktu, hasil)
 HERE = os.path.dirname(os.path.abspath(__file__))
-FILES = {"@fav": os.path.join(HERE, "favorit.json"), "@his": os.path.join(HERE, "riwayat.json")}
+FILES = {"@his": os.path.join(HERE, "riwayat.json")}
 
 
 def load(key):
@@ -75,15 +76,6 @@ def brief(e):
 def remember(e):
     with lock:
         store("@his", [brief(e)] + [x for x in load("@his") if x["id"] != e["id"]])
-
-
-def favorite(e):
-    with lock:
-        old = load("@fav")
-        rest = [x for x in old if x["id"] != e["id"]]
-        added = len(rest) == len(old)
-        store("@fav", [brief(e)] + rest if added else rest)
-    return added
 
 
 def toggle_queue(e):
@@ -156,8 +148,9 @@ def update_ytdlp():
 
 
 SARAN = os.path.join(HERE, "saran.json")
+MUSIK = os.path.join(HERE, "musik.json")
 CARI = os.path.join(HERE, "cari.json")
-TOPIK = ["musik indonesia", "gaming indonesia", "lofi hip hop"]
+TOPIK = ["gaming indonesia", "teknologi indonesia", "komedi indonesia"]
 
 
 def read_list(path):
@@ -173,12 +166,30 @@ def write_list(path, items):
         json.dump(items, f)
 
 
-# topik beranda per bahasa: 0 EN, 1 ID, 2 RU, 3 DE, 4 JA
-TOPIK_BAHASA = [["english songs", "gaming", "lofi hip hop"],
+# topik beranda (tanpa musik) per bahasa: 0 EN, 1 ID, 2 RU, 3 DE, 4 JA
+TOPIK_BAHASA = [["gaming", "technology", "comedy"],
                 TOPIK,
-                ["русская музыка", "игры прохождение", "lofi hip hop"],
-                ["deutsche Musik", "Gaming Deutsch", "lofi hip hop"],
-                ["邦楽", "ゲーム実況", "lofi hip hop"]]
+                ["игры прохождение", "технологии", "юмор"],
+                ["Gaming Deutsch", "Technik", "Comedy Deutsch"],
+                ["ゲーム実況", "テクノロジー", "お笑い"]]
+# topik tab Musik, urutan bahasa sama
+TOPIK_MUSIK = [["new songs official music video", "top hits", "acoustic cover songs", "lofi hip hop"],
+               ["lagu indonesia terbaru", "lagu pop indonesia hits", "akustik cover indonesia", "lofi hip hop"],
+               ["новые песни клип", "русская музыка", "хиты", "lofi hip hop"],
+               ["neue Songs offizielles Video", "deutsche Musik", "Charts Hits", "lofi hip hop"],
+               ["邦楽 MV", "J-POP ヒット", "歌ってみた", "lofi hip hop"]]
+
+# Tebakan dari judul/nama channel; YouTube tidak memberi kategori di hasil cepat
+JUDUL_MUSIK = re.compile(
+    r"\b(official (music )?(video|audio|mv)|music video|lyrics?|lirik|lagu|songs?|m/?v|remix|lo-?fi|"
+    r"karaoke|full album|acoustic cover|akustik|dj)\b|\b(musik|музыка|песня|песни|клип)\b|歌|音楽|邦楽", re.I)
+CHANNEL_MUSIK = re.compile(r"vevo|- topic$|\b(music|musik|records)\b|official artist|音楽", re.I)
+
+
+def is_music(e):
+    return bool(JUDUL_MUSIK.search(e.get("title") or "") or CHANNEL_MUSIK.search(e.get("channel") or ""))
+
+
 BAHASA = os.path.join(HERE, "bahasa.json")
 
 
@@ -186,16 +197,13 @@ def set_language(n):
     with lock:
         if read_list(BAHASA) != [n, VERSI]:
             write_list(BAHASA, [n, VERSI])
+            if os.path.isfile(MUSIK):
+                os.remove(MUSIK)
             if os.path.isfile(SARAN):     # disimpan sebagai cadangan
                 os.replace(SARAN, SARAN + ".lama")
 
 
-def build_home():
-    """Racik saran dari pencarian dan channel tontonan terakhir."""
-    history = load("@his")
-    channels = [e["channel"] for e in history if e.get("channel")]
-    seeds = list(dict.fromkeys(read_list(CARI)[:3] + channel_top()[:2] + channels[:1] + TOPIK_BAHASA[(read_list(BAHASA) or [0])[0]]))[:5]
-
+def cari_banyak(seeds):
     def find(term):
         try:
             with ydl(extract_flat=True) as y:
@@ -206,16 +214,47 @@ def build_home():
             return []
 
     with ThreadPoolExecutor(5) as pool:
-        found = list(pool.map(find, seeds))
-    mixed = video_baru(2, 3)          # langganan tampil paling atas
-    seen = {e["id"] for e in history[:30]} | {e["id"] for e in mixed}
+        return list(pool.map(find, seeds))
+
+
+def selang_seling(groups, awal, seen, cocok):
+    mixed = list(awal)
     for i in range(10):          # selang-seling antar topik
-        for group in found:
-            if i < len(group) and group[i]["id"] not in seen:
+        for group in groups:
+            if i < len(group) and group[i]["id"] not in seen and cocok(group[i]):
                 seen.add(group[i]["id"])
                 mixed.append(brief(group[i]))
+    return mixed
+
+
+def bahasa_aktif():
+    return (read_list(BAHASA) or [0])[0]
+
+
+def build_home():
+    """Racik saran dari pencarian dan channel tontonan terakhir, tanpa musik."""
+    history = load("@his")
+    channels = [e["channel"] for e in history if e.get("channel") and not is_music(e)]
+    pribadi = [t for t in read_list(CARI)[:3] + channel_top()[:2] + channels[:1]
+               if not (JUDUL_MUSIK.search(t) or CHANNEL_MUSIK.search(t))]
+    seeds = list(dict.fromkeys(pribadi + TOPIK_BAHASA[bahasa_aktif()]))[:5]
+    found = cari_banyak(seeds)
+    awal = [e for e in video_baru(2, 3) if not is_music(e)]     # langganan tampil paling atas
+    seen = {e["id"] for e in history[:30]} | {e["id"] for e in awal}
+    mixed = selang_seling(found, awal, seen, lambda e: not is_music(e))
     if mixed:
         write_list(SARAN, mixed)
+    return mixed
+
+
+def build_music():
+    """Saran khusus tab Musik: lagu yang pernah ditonton + topik musik."""
+    history = load("@his")
+    artis = list(dict.fromkeys(e["channel"] for e in history if e.get("channel") and is_music(e)))[:2]
+    found = cari_banyak((artis + TOPIK_MUSIK[bahasa_aktif()])[:5])
+    mixed = selang_seling(found, [], {e["id"] for e in history[:10]}, lambda e: True)
+    if mixed:
+        write_list(MUSIK, mixed)
     return mixed
 
 
@@ -226,6 +265,8 @@ def account(action):
         if n.isdigit() and int(n) < len(TOPIK_BAHASA):
             set_language(int(n))
         return "OK"
+    if action.startswith("simpan "):
+        return simpan_playlist(entries[int(action[7:])])
     if action.startswith("ikuti "):
         return ikuti(entries[int(action[6:])])
     if action.startswith("berhenti "):
@@ -241,7 +282,7 @@ def account(action):
     if action == "riwayat":
         with lock:
             store("@his", [])
-            for path in (SARAN, SARAN + ".lama", CARI, STATISTIK):
+            for path in (SARAN, SARAN + ".lama", MUSIK, CARI, STATISTIK):
                 if os.path.isfile(path):
                     os.remove(path)
             if os.path.isfile(POSISI):
@@ -258,6 +299,12 @@ def account(action):
         with lock:
             fresh = build_home()
             if query == "@home":
+                query, entries = None, []
+        return "Saran diperbarui." if fresh else "Gagal memperbarui saran."
+    if action == "segar_musik":
+        with lock:
+            fresh = build_music()
+            if query == "@music":
                 query, entries = None, []
         return "Saran diperbarui." if fresh else "Gagal memperbarui saran."
     if action == "update":
@@ -470,12 +517,21 @@ def page(start, text):
     with lock:
         if text == "@subs":
             if start == 0 or text != query:
-                query, entries = text, video_baru(5)
+                query, entries = text, video_baru(4, 30)      # 4 terbaru per channel
+        elif text.startswith("@plq "):                        # hasil cari playlist
+            if start == 0 or text != query:
+                query, entries = text, cari_playlist(text[5:])
+        elif text == "@plsaved":
+            if start == 0 or text != query:
+                query, entries = text, read_list(SIMPANAN)
+        elif text == "@music":
+            if start == 0 or text != query:
+                query, entries = text, read_list(MUSIK) or build_music()
         elif text.startswith(("@rel", "@pl")):
             kind, _, n = text.partition(" ")
             if start == 0 and n:
                 found = (terkait(entries[int(n)]) if kind == "@rel"
-                         else [brief(x) for x in flat(playlists[int(n)], 100)])
+                         else [brief(x) for x in flat(entries[int(n)]["pl"], 100)])
                 query, entries = kind, found
         elif text.startswith("@ch"):
             if start == 0:
@@ -483,7 +539,7 @@ def page(start, text):
         elif text == "@home":
             if start == 0 or text != query:
                 found = read_list(SARAN) or build_home() or read_list(SARAN + ".lama")
-                top = lanjutan()[:2]
+                top = [e for e in lanjutan() if not is_music(e)][:2]
                 ids = {e["id"] for e in top}
                 query, entries = text, top + [e for e in found if e["id"] not in ids]
         elif text == "@res":
@@ -509,12 +565,14 @@ def page(start, text):
                     entries.append(e)
         chosen = entries[start:start + PAGE]
     with ThreadPoolExecutor(PAGE) as pool:
-        images = list(pool.map(thumbnail, [e["id"] for e in chosen]))
+        images = list(pool.map(lambda e: kolase(e["ids"]) if "pl" in e else thumbnail(e["id"]), chosen))
     data = bytes([len(chosen)])
     saved = positions()
     for e, img in zip(chosen, images):
         sec = int(e.get("duration") or 0)
         dur = f"{sec // 60}:{sec % 60:02d}" if sec else "LIVE"
+        if "pl" in e:                       # playlist: kolom durasi berisi jumlah video
+            dur = str(e.get("n") or "?")
         done = min(99, int(saved.get(e["id"], 0)) * 100 // sec) if sec else 0
         data += struct.pack("<160s8sBI", clean(e.get("title")).encode(), dur.encode()[:7], done, len(img)) + img
     return data
@@ -665,7 +723,9 @@ def sub_list(e):
 
 LANGGANAN = os.path.join(HERE, "langganan.json")
 STATISTIK = os.path.join(HERE, "statistik.json")
-unduh, playlists, segmen = {}, [], {}   # kemajuan unduhan; playlist; cache SponsorBlock
+unduh, segmen = {}, {}                  # kemajuan unduhan; cache SponsorBlock
+SIMPANAN = os.path.join(HERE, "playlist.json")
+cache_pl = {}                           # kata cari -> (waktu, daftar playlist)
 KECEPATAN = (1.0, 1.25, 1.5, 2.0)
 
 
@@ -682,6 +742,58 @@ def catat_tonton(e, detik=0, putar=0):
         if putar and name:
             data["channel"][name] = data["channel"].get(name, 0) + 1
         write_list(STATISTIK, data)
+
+
+def info_playlist(x):
+    """Ambil 4 video pertama (untuk thumbnail gabungan) dan jumlah video."""
+    try:
+        with ydl(extract_flat=True, playlistend=4) as y:
+            info = y.extract_info(x["url"], download=False)
+        ids = [v["id"] for v in info["entries"] if v and v.get("id")][:4]
+    except Exception as err:
+        print("Playlist gagal:", x.get("title"), err)
+        catat_galat(err)
+        return None
+    if not ids:
+        return None
+    return {"id": x.get("id") or x["url"], "pl": x["url"], "title": x.get("title") or "?",
+            "ids": ids, "n": info.get("playlist_count")}
+
+
+def cari_playlist(term):
+    old = cache_pl.get(term)
+    if old and time.time() - old[0] < 600:
+        return old[1]
+    found = flat("https://www.youtube.com/results?search_query="
+                 + urllib.parse.quote_plus(term) + "&sp=EgIQAw%253D%253D", 12)
+    with ThreadPoolExecutor(4) as pool:
+        out = [p for p in pool.map(info_playlist, found) if p]
+    if out:
+        cache_pl[term] = (time.time(), out)
+    return out
+
+
+def kolase(ids):
+    """Thumbnail 128x72 berisi 4 gambar 64x36."""
+    cmd = ["ffmpeg", "-nostdin", "-loglevel", "error"]
+    for i in range(4):
+        cmd += ["-i", f"https://i.ytimg.com/vi/{ids[i % len(ids)]}/mqdefault.jpg"]
+    graph = "".join(f"[{i}:v]scale=64:36,setsar=1[v{i}];" for i in range(4))
+    graph += "[v0][v1][v2][v3]xstack=inputs=4:layout=0_0|64_0|0_36|64_36"
+    cmd += ["-filter_complex", graph, "-frames:v", "1", "-pix_fmt", "yuvj420p", "-f", "mjpeg", "pipe:1"]
+    try:
+        return subprocess.run(cmd, capture_output=True, timeout=20).stdout
+    except subprocess.TimeoutExpired:
+        return b""
+
+
+def simpan_playlist(p):
+    with lock:
+        old = read_list(SIMPANAN)
+        rest = [x for x in old if x["id"] != p["id"]]
+        added = len(rest) == len(old)
+        write_list(SIMPANAN, ([p] + rest)[:60] if added else rest)
+    return "SIMPAN" if added else "LEPAS"
 
 
 def channel_top():
@@ -759,11 +871,6 @@ def daftar(kind, arg):
         if os.path.isdir(DL):
             size = sum(os.path.getsize(os.path.join(DL, n)) for n in os.listdir(DL))
         rows.append((0, f"Total  {size / 1048576:.0f} MB ({len(load('@off'))} video)"))
-    elif kind == "pl":
-        found = flat("https://www.youtube.com/results?search_query="
-                     + urllib.parse.quote_plus(arg) + "&sp=EgIQAw%253D%253D", 10)
-        playlists[:] = [x["url"] for x in found]
-        rows = [(i, x.get("title") or "?") for i, x in enumerate(found)]
     return "".join(f"{v}\t{clean(t)}\n" for v, t in rows[:40])
 
 
@@ -803,7 +910,7 @@ def client(conn):
                 start, _, text = arg.partition(" ")
                 print("Mencari:", text, "dari", start)
                 conn.sendall(page(int(start), text))
-            elif cmd in ("P", "F", "D", "Q", "L"):
+            elif cmd in ("P", "D", "Q", "L"):
                 parts = arg.split()
                 nums = [int(x) for x in parts[:3]]
                 if not nums or not 0 <= nums[0] < len(entries):
@@ -811,9 +918,6 @@ def client(conn):
                 e = entries[nums[0]]
                 if cmd == "L":
                     conn.sendall(sub_list(e).encode())
-                    return
-                if cmd == "F":
-                    conn.sendall(bytes([favorite(e)]))
                     return
                 if cmd == "Q":
                     conn.sendall(bytes([toggle_queue(e)]))

@@ -10,14 +10,11 @@ X(LANGUAGE, "Language", "Bahasa", "Язык", "Sprache", "言語") \
 X(HOME, "Home", "Beranda", "Главная", "Startseite", "ホーム") \
 X(SEARCH, "Search video", "Cari video", "Поиск видео", "Video suchen", "動画を検索") \
 X(SETTINGS, "Settings", "Pengaturan", "Настройки", "Einstellungen", "設定") \
-X(FAVORITES, "Favorites", "Favorit", "Избранное", "Favoriten", "お気に入り") \
 X(HISTORY, "History", "Riwayat", "История", "Verlauf", "履歴") \
 X(MUSIC, "Music", "Musik", "Музыка", "Musik", "音楽") \
 X(GAMING, "Gaming", "Gaming", "Игры", "Gaming", "ゲーム") \
-X(LOFI, "Lofi", "Lofi", "Лоу-фай", "Lofi", "ローファイ") \
 X(EXIT, "Exit", "Keluar", "Выход", "Beenden", "終了") \
 X(PLAY, "Play", "Putar", "Смотреть", "Abspielen", "再生") \
-X(FAVORITE, "Favorite", "Favorit", "В избранное", "Merken", "お気に入り") \
 X(MENU, "Menu", "Menu", "Меню", "Menü", "メニュー") \
 X(REFRESH, "Refresh", "Saran baru", "Обновить", "Neu laden", "更新") \
 X(BACK, "Back", "Kembali", "Назад", "Zurück", "戻る") \
@@ -53,7 +50,6 @@ X(SEARCH_HISTORY, "Search history", "Riwayat pencarian", "История пои�
 X(CLEAR_HISTORY, "Clear history", "Hapus riwayat", "Очистить историю", "Verlauf löschen", "履歴を消去") \
 X(UPDATE, "Update yt-dlp", "Update yt-dlp", "Обновить yt-dlp", "yt-dlp aktualisieren", "yt-dlpを更新") \
 X(ABOUT, "About", "Tentang", "О программе", "Über", "このアプリについて") \
-X(MUSIC_Q, "english songs", "musik indonesia", "русская музыка", "deutsche Musik", "邦楽") \
 X(GAMING_Q, "gaming", "gaming indonesia", "игры прохождение", "Gaming Deutsch", "ゲーム実況") \
 X(LIBRARY, "Library", "Koleksi", "Коллекция", "Mediathek", "ライブラリ") \
 X(CONTINUE_W, "Continue watching", "Lanjut Tonton", "Продолжить", "Weiterschauen", "続きを見る") \
@@ -73,8 +69,6 @@ X(CHECK_NET, "Check server and internet.", "Cek server dan internet.", "Пров
 X(RETRY, "Retry", "Coba lagi", "Повторить", "Erneut", "再試行") \
 X(NEW_TIPS, "Finding new videos...", "Mencari saran baru...", "Ищем новые видео...", "Neue Videos werden gesucht...", "おすすめを更新中...") \
 X(LOADING_N, "Loading... %d s", "Memuat... %d detik", "Загрузка... %d с", "Lädt... %d s", "読み込み中... %d秒") \
-X(SAVED, "Saved to Favorites", "Disimpan ke Favorit", "Добавлено в избранное", "Zu Favoriten hinzugefügt", "お気に入りに追加しました") \
-X(REMOVED, "Removed from Favorites", "Dihapus dari Favorit", "Удалено из избранного", "Aus Favoriten entfernt", "お気に入りから削除しました") \
 X(SAVE_FAIL, "Could not save", "Gagal menyimpan", "Не удалось сохранить", "Speichern fehlgeschlagen", "保存できませんでした") \
 X(RESUME_HEAD, "Continue watching", "Lanjutkan tontonan", "Продолжить просмотр", "Weiterschauen", "続きを見る") \
 X(RESUME_Q, "Resume from %d:%02d?", "Lanjutkan dari %d:%02d?", "Продолжить с %d:%02d?", "Ab %d:%02d fortsetzen?", "%d:%02d から再生？") \
@@ -144,7 +138,25 @@ X(PLEASE_WAIT, "Please wait...", "Mohon tunggu...", "Подождите...", "Bi
 X(VOLUME, "Volume", "Volume", "Громкость", "Lautstärke", "音量") \
 X(TYPE_CMD, "Type youpocket in Termux.", "Ketik youpocket di Termux.", "Введите youpocket в Termux.", "youpocket in Termux eingeben.", "Termuxでyoupocketと入力") \
 X(AUTO_CONN, "Connecting automatically...", "Menyambung otomatis...", "Подключение...", "Verbinde automatisch...", "自動で接続中...") \
-X(R_NO_REPLY, "No reply from server", "Tidak ada balasan dari server", "Сервер не отвечает", "Keine Antwort vom Server", "サーバーから応答なし")
+X(R_NO_REPLY, "No reply from server", "Tidak ada balasan dari server", "Сервер не отвечает", "Keine Antwort vom Server", "サーバーから応答なし") \
+X(FOLLOWING, "Following", "Diikuti", "Подписки", "Abos", "フォロー中") \
+X(FOLLOW_SHORT, "Follow", "Ikuti", "Подписка", "Folgen", "フォロー") \
+X(NO_FOLLOW, "Follow a channel first (Square).", "Belum ada. Tekan Kotak pada video.", "Нажмите квадрат на видео.", "Quadrat auf einem Video drücken.", "動画で□を押してフォロー") \
+X(VAULT, "Saved", "Pustaka", "Сохранённое", "Gespeichert", "保存済み") \
+X(DL_VIDEOS, "Downloaded videos", "Video terunduh", "Скачанные видео", "Heruntergeladene Videos", "ダウンロードした動画") \
+X(SAVED_PL, "Saved playlists", "Playlist tersimpan", "Сохранённые плейлисты", "Gespeicherte Playlists", "保存した再生リスト") \
+X(NO_SAVED_PL, "No saved playlists yet", "Belum ada playlist tersimpan", "Нет сохранённых плейлистов", "Noch keine Playlists", "保存した再生リストはありません") \
+X(OPEN, "Open", "Buka", "Открыть", "Öffnen", "開く") \
+X(SAVE_PL, "Save / unsave", "Simpan / lepas", "Сохранить", "Merken", "保存") \
+X(PL_SAVED, "Playlist saved", "Playlist disimpan", "Плейлист сохранён", "Playlist gespeichert", "再生リストを保存しました") \
+X(PL_REMOVED, "Playlist removed", "Playlist dilepas", "Плейлист удалён", "Playlist entfernt", "再生リストを外しました") \
+X(BG_MUSIC, "Background music", "Musik latar", "Фоновая музыка", "Hintergrundmusik", "BGM") \
+X(D_CHAPTERS, "Jump to a part of this video.", "Lompat ke bagian tertentu di video ini.", "Перейти к части видео.", "Zu einem Abschnitt springen.", "動画の好きな場面へ移動") \
+X(D_SPEED, "Change how fast the video plays.", "Ubah kecepatan putar video.", "Изменить скорость видео.", "Wiedergabetempo ändern.", "再生速度を変える") \
+X(D_MUSIC, "Audio only with a still picture. Saves data.", "Hanya suara dengan gambar diam. Hemat kuota.", "Только звук. Экономит трафик.", "Nur Ton, Standbild. Spart Daten.", "音声のみ。通信量を節約") \
+X(D_SPONSOR, "Skip sponsor, intro and outro parts.", "Lewati bagian sponsor, intro, dan outro.", "Пропуск рекламы и заставок.", "Sponsor, Intro, Outro überspringen.", "宣伝やOPを飛ばす") \
+X(D_RELATED, "Show videos similar to this one.", "Tampilkan video yang mirip dengan ini.", "Показать похожие видео.", "Ähnliche Videos anzeigen.", "似た動画を表示") \
+X(D_FOLLOW, "Follow this channel. See it in Library > Following.", "Ikuti channel ini. Lihat di Koleksi > Diikuti.", "Подписаться на этот канал.", "Diesem Kanal folgen.", "このチャンネルをフォロー")
 
 #define X_ID(id, en, in, ru, de, ja) T_##id,
 enum { TEXTS(X_ID) T_COUNT };

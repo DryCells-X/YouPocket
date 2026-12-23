@@ -23,14 +23,16 @@
 
 - Home screen with suggested videos, search with thumbnails, and search history
 - Pause, skip forward/back, previous/next video, autoplay
-- Favorites, history, and continue watching
+- Following (newest videos from followed channels), history, and continue watching
+- Separate Home and Music tabs
+- Saved tile: downloaded videos, saved playlists, and queue
 - Watch queue, in-player volume, and Indonesian or English subtitles
 - Reconnects automatically once the server is running
 - Channel pages, offline downloads, and subtitles
 - 5 languages: English, Indonesia, Русский, Deutsch, 日本語
 - Theme colors, data saver, and sleep timer
 - Intro jingle, tab transitions, and adjustable subtitle size
-- Follow channels, search playlists, and open related videos
+- Follow channels, search and save playlists, and open related videos
 - Chapters, playback speed, audio-only music mode, and SponsorBlock (on by default, uses sponsor.ajay.app)
 - Watch statistics and download progress
 
@@ -135,14 +137,16 @@ Change the path to match your folder, run `chmod +x ~/.termux/boot/youpocket`, t
 |---|---|---|
 | ✕ | Play (hold: add to / remove from queue) | Pause / play |
 | ○ | Back | Back |
-| □ | Favorite | Normal / Data saver |
+| □ | Follow channel | Normal / Data saver |
 | △ | View channel | Show panel |
 | SELECT | Download (delete in Offline) | Subtitles ON / OFF |
-| L / R | Switch tabs (on Home) | Previous / next video |
+| L / R | Switch tabs (on tabs) | Previous / next video |
 | D-pad left/right | Select | Rewind / forward |
 | D-pad up/down | Select | Volume |
-| START | New suggestions (on Home) | Video options         |
-| □ (in Library)   | More: subscriptions, playlists, stats   |                       |
+| START | New suggestions (on Home and Music) | Menu: chapters, speed, music mode, SponsorBlock, related, follow |
+| □ (in Library) | More: followed channels, playlist search, stats | |
+
+In **Search**, move up to the **Video / Playlist** switch and press ✕ to change the search type. On a playlist card, ✕ opens it and □ saves it.
 
 Your queue is in **Library > SELECT** and plays in order.
 
