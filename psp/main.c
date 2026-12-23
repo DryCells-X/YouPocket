@@ -1,4 +1,4 @@
-/* PSPTube - cari dan putar dari PSP (MJPEG + PCM) */
+/* YouPocket - cari dan putar dari PSP (MJPEG + PCM) */
 #include <pspkernel.h>
 #include <pspdebug.h>
 #include <pspdisplay.h>
@@ -16,7 +16,7 @@
 #include <setjmp.h>
 #include <jpeglib.h>
 
-PSP_MODULE_INFO("PSPTube", 0, 1, 0);
+PSP_MODULE_INFO("YouPocket", 0, 1, 0);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
@@ -178,8 +178,8 @@ static void begin(const char *sub) {
     rect(8, 5, 26, 20, ACC);
     for (y = 0; y < 11; y++)
         rect(17, 9 + y, 3 + 2 * (y < 6 ? y : 10 - y), 1, WHITE);
-    text(42, 11, WHITE, "PSPTube");
-    text(110, 11, GREY, sub);
+    text(42, 11, WHITE, "YouPocket");
+    text(126, 11, GREY, sub);
     rect(8, 28, 464, 1, ACC);
 }
 
@@ -555,7 +555,7 @@ static void splash(int step, const char *status) {
     begin("");
     rect(204, 74, 72, 52, ACC);
     for (y = 0; y < 25; y++) fill(230, 88 + y, 3 + 2 * (y < 13 ? y : 24 - y), 1, WHITE);
-    text(216, 140, WHITE, "PSPTube");
+    text(208, 140, WHITE, "YouPocket");
     fill(120, 176, 240, 5, CARD);
     fill(120, 176, step > 100 ? 240 : step * 240 / 100, 5, ACC);
     text(240 - (int)strlen(status) * 7 / 2, 194, GREY, status);

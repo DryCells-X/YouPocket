@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Server PSPTube. Butuh: ffmpeg, nodejs, yt-dlp[default]."""
+"""Server YouPocket. Butuh: ffmpeg, nodejs, yt-dlp[default]."""
 import json
 import os
 import socket
@@ -14,7 +14,7 @@ PORT = 8000
 PAGE = 5
 FPS = 15
 AUDIO_LEN = 2944 * 4
-COOKIES = os.path.expanduser("~/PSPTube/cookies.txt")   # opsional
+COOKIES = os.path.expanduser("~/YouPocket/cookies.txt")   # opsional
 
 lock = threading.Lock()
 query, entries = None, []   # pencarian terakhir
@@ -197,9 +197,9 @@ def client(conn):
 def main():
     s = socket.socket()
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    s.bind(("0.0.0.0", PORT))
+    s.bind(("127.0.0.1", PORT))
     s.listen(5)
-    print(f"Server jalan di port {PORT}. Cari video dari PSPTube.")
+    print(f"Server jalan di port {PORT}. Cari video dari YouPocket.")
     while True:
         conn, _ = s.accept()
         threading.Thread(target=client, args=(conn,), daemon=True).start()
