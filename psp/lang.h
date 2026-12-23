@@ -55,6 +55,8 @@ X(UPDATE, "Update yt-dlp", "Update yt-dlp", "Обновить yt-dlp", "yt-dlp a
 X(ABOUT, "About", "Tentang", "О программе", "Über", "このアプリについて") \
 X(MUSIC_Q, "english songs", "musik indonesia", "русская музыка", "deutsche Musik", "邦楽") \
 X(GAMING_Q, "gaming", "gaming indonesia", "игры прохождение", "Gaming Deutsch", "ゲーム実況") \
+X(LIBRARY, "Library", "Koleksi", "Коллекция", "Mediathek", "ライブラリ") \
+X(CONTINUE_W, "Continue watching", "Lanjut Tonton", "Продолжить", "Weiterschauen", "続きを見る") \
 X(FIND, "Search", "Cari", "Найти", "Suchen", "検索") \
 X(NEW, "New", "Baru", "Новое", "Neu", "更新") \
 X(PAUSE, "Pause", "Pause", "Пауза", "Pause", "停止") \

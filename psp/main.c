@@ -22,7 +22,7 @@ PSP_MODULE_INFO("YouPocket", 0, 1, 4);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
-#define VERSI     "1.5.1"
+#define VERSI     "1.6.0"
 #define SAMPLES   2944
 #define AUDIO_LEN (SAMPLES * 4)
 #define MAX_JPEG  (256 * 1024)
@@ -40,6 +40,9 @@ static int start_at, hemat, hemat_awal, otomatis = 1;
 static int lompat = 10, tidur;       /* detik, menit */
 static u64 tidur_habis;
 static unsigned int held = 0xFFFFFFFF;
+static int tab, ax, ay, moving, click_ch;
+static short klik[512 * 2] __attribute__((aligned(64)));
+static void fill(int x, int y, int w, int h, unsigned int col);
 
 static int exit_cb(int a, int b, void *c) { running = 0; return 0; }
 static int cb_thread(SceSize args, void *argp) {
@@ -125,7 +128,7 @@ static unsigned int key(void) {
         sceCtrlReadBufferPositive(&pad, 1);
         hit = pad.Buttons & ~held;
         held = pad.Buttons;
-        if (hit) return hit;
+        if (hit) { sceAudioOutputPanned(click_ch, 0x3000, 0x3000, klik); return hit; }
     }
     return 0;
 }
@@ -137,9 +140,9 @@ static unsigned int key(void) {
 static unsigned int ACC = 0xFFC8B400u;
 static const unsigned int tema_warna[4] = { 0xFFC8B400u, 0xFF5050E6u, 0xFF55AA44u, 0xFFCC6699u };
 static int tema;
-#define MAX_ITEMS 300
-#define TW 64
-#define TH 36
+#define MAX_ITEMS 150
+#define TW 128
+#define TH 72
 static char name[MAX_ITEMS][161], dur[MAX_ITEMS][9];
 static unsigned int thumb[MAX_ITEMS][TW * TH];
 
@@ -185,6 +188,8 @@ static int width(const char *s) {
     return w;
 }
 
+static unsigned char prog[MAX_ITEMS];
+
 static void text(int x, int y, unsigned int c, const char *s) {
     while (*s && x < 468) {
         unsigned int cp = next_cp(&s);
@@ -216,20 +221,70 @@ static void icon(int x, int y, int type, const char *label) {
     text(x + 12, y - 3, WHITE, label);
 }
 
+/* logo: saku dengan tombol putar */
+static void logo(int x, int y, int s) {
+    int j;
+    rect(x, y, 12 * s, 10 * s, ACC);
+    fill(x + 2 * s, y + 2 * s, 8 * s, s, WHITE);
+    for (j = 0; j < 5 * s; j++)
+        fill(x + 4 * s, y + 4 * s + j, 1 + (j < 5 * s / 2 ? j : 5 * s - 1 - j) * 3 / 2, 1, WHITE);
+}
+
+/* sub == 0 berarti tampilkan tab */
 static void begin(const char *sub) {
-    int x, y;
+    static const int names[4] = { T_HOME, T_FIND, T_LIBRARY, T_SETTINGS };
+    int x, y, i;
     pspDebugScreenSetBase((u32 *)vram[back]);
     pspDebugScreenEnableBackColor(0);
     for (y = 0; y < 272; y++) {
-        unsigned int c = 0xFF000000u | ((48 - y / 8) << 16) | (14 << 8) | (22 - y / 16);
+        unsigned int c = 0xFF000000u | ((34 - y / 12) << 16) | (14 << 8) | (16 + y / 24);
         for (x = 0; x < 480; x++) vram[back][y * 512 + x] = c;
     }
-    rect(8, 5, 26, 20, ACC);
-    for (y = 0; y < 11; y++)
-        rect(17, 9 + y, 3 + 2 * (y < 6 ? y : 10 - y), 1, WHITE);
-    text(42, 11, WHITE, "YouPocket");
-    text(126, 11, GREY, sub);
-    rect(8, 28, 464, 1, ACC);
+    logo(8, 5, 2);
+    if (sub) {
+        text(42, 11, WHITE, "YouPocket");
+        text(126, 11, GREY, sub);
+        return;
+    }
+    for (i = 0, x = 48; i < 4; i++) {
+        const char *s = TR[names[i]][lang];
+        if (i == tab) rect(x - 8, 5, width(s) + 16, 20, ACC);
+        text(x, 11, i == tab ? WHITE : GREY, s);
+        x += width(s) + 24;
+    }
+}
+
+/* tombol berbentuk pil, mengembalikan posisi berikutnya */
+static int pill(int x, const char *key_name, const char *label) {
+    int w = width(key_name) + 8;
+    rect(x, 255, w, 14, GREY);
+    text(x + 4, 258, 0xFF201010u, key_name);
+    text(x + w + 4, 258, WHITE, label);
+    return x + w + width(label) + 14;
+}
+
+/* geser sorotan sedikit demi sedikit ke tujuan */
+static void glide(int tx, int ty) {
+    moving = ax != tx || ay != ty;
+    ax += (tx - ax) / 2; ay += (ty - ay) / 2;
+    if (tx - ax < 2 && ax - tx < 2) ax = tx;
+    if (ty - ay < 2 && ay - ty < 2) ay = ty;
+}
+
+static unsigned int input(void) {
+    SceCtrlData pad;
+    unsigned int hit;
+    if (!moving) return key();
+    sceCtrlPeekBufferPositive(&pad, 1);
+    hit = pad.Buttons & ~held;
+    held = pad.Buttons;
+    return hit;
+}
+
+static int switch_tab(unsigned int k) {
+    if (!(k & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER))) return 0;
+    tab = (tab + ((k & PSP_CTRL_RTRIGGER) ? 1 : 3)) % 4;
+    return 1;
 }
 
 static void flip(void) {
@@ -412,6 +467,10 @@ static int play(int index) {
         ab ^= 1;
     }
     sceNetInetClose(s);
+    if (frames && seconds(dur[index])) {
+        now = start_at + (int)((long long)frames * SAMPLES / 44100);
+        prog[index] = now > seconds(dur[index]) - 20 ? 0 : now * 100 / seconds(dur[index]);
+    }
     if (!frames && !stopped && next < 0) message(_(PLAY_FAILED));
     return next;
 }
@@ -458,7 +517,7 @@ static void fetch(void) {
             memset(name[count], 0, sizeof(name[0]));
             memset(dur[count], 0, sizeof(dur[0]));
             memset(thumb[count], 0, sizeof(thumb[0]));
-            if (!recv_wait(s, name[count], 160) || !recv_wait(s, dur[count], 8) ||
+            if (!recv_wait(s, name[count], 160) || !recv_wait(s, dur[count], 8) || !recv_wait(s, &prog[count], 1) ||
                 !recv_wait(s, &len, 4) || len > MAX_JPEG || !recv_wait(s, jpg, len)) break;
             if (len) draw_thumb(thumb[count], jpg, len);
             count++;
@@ -492,76 +551,96 @@ static int resume_at(int index) {
 }
 
 static void keyboard(void);
-static void main_menu(void);
+
+static void picture(int x, int y, int w, int h, int n) {
+    int i, j;
+    for (j = 0; j < h; j++)
+        for (i = 0; i < w; i++)
+            vram[back][(y + j) * 512 + x + i] = thumb[n][(j * TH / h) * TW + i * TW / w];
+    if (prog[n]) { fill(x, y + h - 4, w, 4, GREY); fill(x, y + h - 4, w * prog[n] / 100, 4, ACC); }
+}
+
+/* teks beberapa baris dalam lebar tertentu */
+static void wrap(int x, int y, int w, int lines, unsigned int col, const char *s) {
+    char line[200];
+    while (*s && lines--) {
+        int len = 0;
+        while (*s) {
+            const char *p = s;
+            next_cp(&p);
+            memcpy(line + len, s, p - s);
+            line[len + (p - s)] = 0;
+            if (width(line) > w || len > 180) break;
+            len += p - s;
+            s = p;
+        }
+        line[len] = 0;
+        text(x, y, col, line);
+        y += 15;
+    }
+}
 
 static void results(void) {
-    int sel = 0, first, i, y;
-    int beranda_mode = !strcmp(last, "@home");
+    int sel = 0, i, x;
+    int home = !strcmp(last, "@home");
+    ax = ay = 40;
     while (running && count) {
         unsigned int k;
-        char pos[24];
-        first = sel - 2;
-        if (first > count - 5) first = count - 5;
-        if (first < 0) first = 0;
-        begin(beranda_mode ? _(HOME) : !strcmp(last, "@fav") ? _(FAVORITES) : !strcmp(last, "@his") ? _(HISTORY) : last);
-        sprintf(pos, "%d/%d%s", sel + 1, count, at_end || count >= MAX_ITEMS ? "" : "+");
-        text(420, 11, GREY, pos);
-        for (i = first; i < count && i < first + 5; i++) {
-            int top = 34 + (i - first) * 42;
-            if (i == sel) rect(5, top - 2, 466, 42, ACC);
-            rect(8, top, 460, 38, CARD);
-            for (y = 0; y < TH; y++)
-                memcpy(&vram[back][(top + 1 + y) * 512 + 12], &thumb[i][y * TW], TW * 4);
-            text(84, top + 8, WHITE, name[i]);
-            text(84, top + 24, i == sel ? ACC : GREY, dur[i]);
+        int big = home && sel < 5;                 /* halaman dengan video unggulan */
+        int base = big ? 1 : home ? 5 + (sel - 5) / 6 * 6 : sel / 6 * 6;
+        int n = big ? 4 : 6, top = big ? 136 : 36, step = big ? 58 : 70;
+        int i_sel = sel - base;
+        if (big && !sel) glide(6, 34);
+        else glide(6 + (i_sel % 2) * 236, top + (i_sel / 2) * step - 2);
+        begin(home ? 0 : !strcmp(last, "@fav") ? _(FAVORITES) : !strcmp(last, "@his") ? _(HISTORY)
+                  : !strcmp(last, "@res") ? _(CONTINUE_W) : last);
+        rect(ax, ay, big && !sel ? 468 : 232, big && !sel ? 98 : 58, ACC);
+        if (big) {
+            rect(8, 36, 464, 94, CARD);
+            picture(12, 38, 160, 90, 0);
+            wrap(182, 46, 280, 3, WHITE, name[0]);
+            text(182, 108, ACC, dur[0]);
         }
-        fill(474, 34, 3, 208, CARD);
-        fill(474, 34 + 188 * sel / (count > 1 ? count - 1 : 1), 3, 20, ACC);
-        fill(0, 248, 480, 24, CARD);
-        icon(20, 260, 0, _(PLAY));
-        icon(100, 260, 2, _(FAVORITE));
-        if (beranda_mode) {
-            icon(200, 260, 3, _(FIND));
-            { char h[64]; sprintf(h, "SELECT:%s START:%s", _(MENU), _(NEW)); text(280, 257, GREY, h); }
-        } else {
-            icon(200, 260, 1, _(BACK));
-            { char h[48]; sprintf(h, "L/R: %s", _(JUMP)); text(330, 257, GREY, h); }
+        for (i = 0; i < n && base + i < count; i++) {
+            int cx = 8 + (i % 2) * 236, cy = top + (i / 2) * step;
+            rect(cx, cy, 228, 54, CARD);
+            picture(cx + 3, cy + 3, 85, 48, base + i);
+            wrap(cx + 94, cy + 7, 130, 2, WHITE, name[base + i]);
+            text(cx + 94, cy + 40, GREY, dur[base + i]);
         }
+        x = pill(8, "X", _(PLAY));
+        x = pill(x, "[]", _(FAVORITE));
+        if (home) pill(pill(x, "L/R", "Tab"), "START", _(NEW));
+        else pill(x, "O", _(BACK));
         flip();
-        k = key();
-        if ((k & PSP_CTRL_UP) && sel > 0) sel--;
-        if ((k & PSP_CTRL_LTRIGGER)) sel = sel > 5 ? sel - 5 : 0;
-        if (k & (PSP_CTRL_DOWN | PSP_CTRL_RTRIGGER)) {
-            sel += (k & PSP_CTRL_DOWN) ? 1 : 5;
+        k = input();
+        if (switch_tab(k)) return;
+        if ((k & PSP_CTRL_LEFT) && sel > 0) sel--;
+        if (k & PSP_CTRL_UP) sel = sel - 2 > 0 ? sel - 2 : 0;
+        if (k & (PSP_CTRL_DOWN | PSP_CTRL_RIGHT)) {
+            sel += (k & PSP_CTRL_RIGHT) || (home && !sel) ? 1 : 2;
             if (sel >= count - 1) fetch();
             if (sel >= count) sel = count - 1;
         }
         if (k & PSP_CTRL_SQUARE) favorite(sel);
         if (k & PSP_CTRL_CROSS) {
-            int n = sel;
+            int v = sel;
             start_at = resume_at(sel);
             hemat = hemat_awal;
-            while (n >= 0 && running) {
-                sel = n;
-                n = play(sel);
-                if (n != sel) start_at = 0;
-                if (n >= count) { fetch(); if (n >= count) n = -1; }
+            while (v >= 0 && running) {
+                sel = v;
+                v = play(sel);
+                if (v != sel) start_at = 0;
+                if (v >= count) { fetch(); if (v >= count) v = -1; }
             }
         }
-        if (!beranda_mode) {
-            if (k & PSP_CTRL_CIRCLE) return;
-            continue;
-        }
-        if (k & PSP_CTRL_TRIANGLE) keyboard();
-        if (k & PSP_CTRL_SELECT) main_menu();
-        if (k & PSP_CTRL_START) {
+        if (home && (k & PSP_CTRL_START)) {
             char reply[128];
             notice(_(HOME), _(NEW_TIPS));
             ask("segar", reply);
-            message(reply);
             count = 0;
         }
-        if (strcmp(last, "@home")) return;   /* daftar sudah berganti, muat ulang */
+        if (!home && (k & PSP_CTRL_CIRCLE)) return;
     }
 }
 
@@ -622,30 +701,31 @@ static int recent_searches(void) {
 
 static void keyboard(void) {
     static const char *row[4] = { "1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm.&'" };
-    int x = 0, y = 1, i, j;
+    int x = 0, y = 1, i, j, px;
+    ax = 20; ay = 72;
     while (running) {
         unsigned int k;
         int len = strlen(query);
         char c[2] = { 0, 0 };
-        begin(_(SEARCH));
+        begin(0);
+        glide(19 + x * 44, 72 + y * 36);
         rect(20, 38, 440, 26, CARD);
         text(32, 47, len ? WHITE : GREY, len ? query : _(TYPE_TITLE));
         if (len) rect(32 + len * 7, 46, 2, 10, ACC);
+        rect(ax, ay, 44, 36, ACC);
         for (j = 0; j < 4; j++)
             for (i = 0; i < 10; i++) {
-                rect(21 + i * 44, 74 + j * 36, 40, 32, i == x && j == y ? ACC : CARD);
+                rect(21 + i * 44, 74 + j * 36, 40, 32, CARD);
                 c[0] = row[j][i];
                 text(38 + i * 44, 86 + j * 36, WHITE, c);
             }
-        icon(30, 240, 0, _(TYPE));
-        icon(120, 240, 2, _(DELETE));
-        icon(210, 240, 3, _(SPACE));
-        icon(30, 260, 1, _(HOME));
-        { char h[96]; sprintf(h, "SELECT: %s", _(SEARCH_HISTORY)); text(150, 257, GREY, h); }
-        rect(358, 230, 102, 22, ACC);
-        { char h[32]; sprintf(h, "START %s", _(FIND)); text(364, 237, WHITE, h); }
+        px = pill(pill(pill(8, "X", _(TYPE)), "[]", _(DELETE)), "/\\", _(SPACE));
+        pill(px, "START", _(FIND));
+        text(20, 232, GREY, "SELECT:");
+        text(76, 232, GREY, _(SEARCH_HISTORY));
         flip();
-        k = key();
+        k = input();
+        if (switch_tab(k)) return;
         if (k & PSP_CTRL_LEFT) x = (x + 9) % 10;
         if (k & PSP_CTRL_RIGHT) x = (x + 1) % 10;
         if (k & PSP_CTRL_UP) y = (y + 3) % 4;
@@ -654,8 +734,10 @@ static void keyboard(void) {
         if ((k & PSP_CTRL_TRIANGLE) && len && len < 50) strcat(query, " ");
         if ((k & PSP_CTRL_SQUARE) && len) query[len - 1] = 0;
         if ((k & PSP_CTRL_START) && len) { remember_search(query); search(); }
+        if (tab != 1) return;
         if ((k & PSP_CTRL_SELECT) && recent_searches()) { remember_search(query); search(); }
-        if (k & PSP_CTRL_CIRCLE) return;
+        if (k & PSP_CTRL_CIRCLE) { tab = 0; return; }
+        if (tab != 1) return;
     }
 }
 
@@ -788,9 +870,10 @@ static void settings(void) {
         item[0] = language; item[1] = _(ACCOUNT); item[2] = quality; item[3] = autoplay;
         item[4] = skip; item[5] = timer; item[6] = theme; item[7] = _(CLEAR_HISTORY);
         item[8] = _(UPDATE); item[9] = about_;
-        menu(_(SETTINGS), item, 10, sel);
+        menu(0, item, 10, sel);
         flip();
         k = key();
+        if (switch_tab(k)) return;
         if (k & PSP_CTRL_UP) sel = (sel + 9) % 10;
         if (k & PSP_CTRL_DOWN) sel = (sel + 1) % 10;
         if (k & PSP_CTRL_CROSS) {
@@ -817,74 +900,87 @@ static void settings(void) {
             }
             else about();
         }
-        if (k & PSP_CTRL_CIRCLE) return;
+        if (k & PSP_CTRL_CIRCLE) { tab = 0; return; }
     }
 }
 
-static void main_menu(void) {
-    const char *title[8], *find[8] = { 0, 0, "@fav", "@his", 0, 0, "lofi hip hop", 0 };
-    static const unsigned int col[8] = { 0xFFC8B400u, 0xFF33AAEEu, 0xFF5555EEu, 0xFF999944u, 0xFF7755EEu, 0xFF55BB55u, 0xFFCC7799u, 0xFF666666u };
+/* ikon koleksi: hati, jam, putar, not, gamepad, gelombang */
+static void art(int x, int y, int type) {
+    int i, j;
+    for (j = -12; j <= 12; j++)
+        for (i = -12; i <= 12; i++) {
+            int ai = i < 0 ? -i : i, aj = j < 0 ? -j : j, d = i * i + j * j, on;
+            if (type == 0) on = (ai - 5) * (ai - 5) + (j + 3) * (j + 3) <= 30 || (j >= -3 && ai <= 10 - j);
+            else if (type == 1) on = (d <= 121 && d >= 81) || (ai <= 1 && j <= 0 && j >= -7) || (aj <= 1 && i >= 0 && i <= 6);
+            else if (type == 2) on = i >= -6 && aj * 3 <= (9 - i) * 2;
+            else if (type == 3) on = (i + 4) * (i + 4) + (j - 6) * (j - 6) <= 20 || (i >= -1 && i <= 1 && j >= -10 && j <= 6) || (j >= -10 && j <= -6 && i > 0 && i < 9);
+            else if (type == 4) on = ai <= 12 && aj <= 7 && !((ai == 6 && aj <= 3) || (aj == 0 && ai >= 3 && ai <= 9));
+            else on = i % 5 == 0 && aj <= (i % 2 ? 11 : 6);
+            if (on) vram[back][(y + j) * 512 + x + i] = WHITE;
+        }
+}
+
+static void library(void) {
+    static const unsigned int col[6] = { 0xFF5A4BE0u, 0xFF9A7A33u, 0xFF2D9AE8u, 0xFFB0559Au, 0xFF4F9E45u, 0xFF8A6A55u };
     int sel = 0, i;
-    while (running) {
+    ax = 8; ay = 34;
+    while (running && tab == 2) {
+        const char *title[6], *find[6] = { "@fav", "@his", "@res", 0, 0, "lofi hip hop" };
         unsigned int k;
-        title[0] = _(SEARCH); title[1] = _(SETTINGS); title[2] = _(FAVORITES); title[3] = _(HISTORY);
-        title[4] = _(MUSIC); title[5] = _(GAMING); title[6] = _(LOFI); title[7] = _(EXIT);
-        find[4] = _(MUSIC_Q); find[5] = _(GAMING_Q);
-        begin(_(MENU));
-        text(16, 38, WHITE, _(WHAT));
-        for (i = 0; i < 8; i++) {
-            int x = 16 + (i % 2) * 228, y = 54 + (i / 2) * 48;
-            if (i == sel) rect(x - 3, y - 3, 226, 48, WHITE);
-            rect(x, y, 220, 42, CARD);
-            rect(x + 7, y + 6, 30, 30, col[i]);
-            arrow(x + 17, y + 13, 1, WHITE);
-            text(x + 48, y + 18, WHITE, title[i]);
+        title[0] = _(FAVORITES); title[1] = _(HISTORY); title[2] = _(CONTINUE_W);
+        title[3] = _(MUSIC); title[4] = _(GAMING); title[5] = _(LOFI);
+        find[3] = _(MUSIC_Q); find[4] = _(GAMING_Q);
+        glide(8 + (sel % 3) * 156, 34 + (sel / 3) * 108);
+        begin(0);
+        rect(ax, ay, 152, 104, WHITE);
+        for (i = 0; i < 6; i++) {
+            int x = 11 + (i % 3) * 156, y = 37 + (i / 3) * 108;
+            rect(x, y, 146, 98, col[i]);
+            art(x + 73, y + 40, i);
+            text(x + 73 - width(title[i]) / 2, y + 76, WHITE, title[i]);
         }
-        fill(0, 248, 480, 24, CARD);
-        icon(20, 260, 0, _(SELECT_));
-        icon(150, 260, 1, _(HOME));
+        pill(pill(pill(8, "X", _(SELECT_)), "L/R", "Tab"), "START", _(EXIT));
         flip();
-        k = key();
-        if (k & PSP_CTRL_CIRCLE) return;
-        if (k & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) sel ^= 1;
-        if (k & PSP_CTRL_UP) sel = (sel + 6) % 8;
-        if (k & PSP_CTRL_DOWN) sel = (sel + 2) % 8;
-        if (k & PSP_CTRL_CROSS) {
-            if (sel == 0) keyboard();
-            else if (sel == 1) settings();
-            else if (find[sel]) { strcpy(query, find[sel]); search(); query[0] = 0; }
-            else { running = 0; return; }
-        }
+        k = input();
+        if (switch_tab(k)) return;
+        if (k & PSP_CTRL_LEFT) sel = (sel + 5) % 6;
+        if (k & PSP_CTRL_RIGHT) sel = (sel + 1) % 6;
+        if (k & (PSP_CTRL_UP | PSP_CTRL_DOWN)) sel = (sel + 3) % 6;
+        if (k & PSP_CTRL_CROSS) { strcpy(query, find[sel]); search(); query[0] = 0; }
+        if (k & PSP_CTRL_CIRCLE) tab = 0;
+        if (k & PSP_CTRL_START) running = 0;
     }
 }
 
-static void beranda(void) {
+static void app(void) {
     while (running) {
-        unsigned int k;
-        if (strcmp(last, "@home") || !count) {
-            strcpy(last, "@home");
-            count = 0;
-            at_end = 0;
-            fetch();
+        moving = 0;
+        if (tab == 1) keyboard();
+        else if (tab == 2) library();
+        else if (tab == 3) settings();
+        else {
+            if (strcmp(last, "@home") || !count) {
+                strcpy(last, "@home");
+                count = 0;
+                at_end = 0;
+                fetch();
+            }
+            if (count) { results(); continue; }
+            begin(0);
+            text(44, 110, ACC, _(HOME_EMPTY));
+            text(44, 132, WHITE, _(CHECK_NET));
+            pill(pill(8, "X", _(RETRY)), "L/R", "Tab");
+            flip();
+            switch_tab(key());
         }
-        if (count) { results(); continue; }
-        notice(_(HOME_EMPTY), _(CHECK_NET));
-        back ^= 1;
-        icon(60, 200, 0, _(RETRY));
-        icon(200, 200, 3, _(FIND));
-        { char h[48]; sprintf(h, "SELECT: %s", _(MENU)); text(300, 197, GREY, h); }
-        back ^= 1;
-        k = key();
-        if (k & PSP_CTRL_TRIANGLE) keyboard();
-        if (k & PSP_CTRL_SELECT) main_menu();
     }
 }
 
 static void splash(int step, const char *status) {
     int y;
     begin("");
-    rect(204, 74, 72, 52, ACC);
-    for (y = 0; y < 25; y++) fill(230, 88 + y, 3 + 2 * (y < 13 ? y : 24 - y), 1, WHITE);
+    y = step < 40 ? 40 + step : 80;
+    logo(204, y - 10, 6);
     text(208, 140, WHITE, "YouPocket");
     fill(120, 176, 240, 5, CARD);
     fill(120, 176, step > 100 ? 240 : step * 240 / 100, 5, ACC);
@@ -926,11 +1022,13 @@ int main(void) {
         ACC = tema_warna[tema]; fclose(f); }
 
     channel = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, SAMPLES, PSP_AUDIO_FORMAT_STEREO);
+    click_ch = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, 512, PSP_AUDIO_FORMAT_STEREO);
+    { int i; for (i = 0; i < 160; i++) klik[2 * i] = klik[2 * i + 1] = ((i / 12) & 1 ? 1 : -1) * (6000 - i * 37); }
     { int i; for (i = 0; i <= 20; i += 2) { splash(i, _(STARTING)); sceKernelDelayThread(40 * 1000); } }
     if (!net_start()) message(_(NET_FAIL));
     { int i; for (i = 80; i <= 100; i += 2) { splash(i, _(READY)); sceKernelDelayThread(30 * 1000); } }
     send_lang();
-    beranda();
+    app();
     sceAudioChRelease(channel);
     sceKernelExitGame();
     return 0;

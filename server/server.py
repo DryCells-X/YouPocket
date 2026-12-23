@@ -11,7 +11,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
-VERSI = "1.5.1"
+VERSI = "1.6.0"
 PORT = 8000
 PAGE = 5
 FPS = 15
@@ -278,7 +278,7 @@ def clean(text):
 def thumbnail(video_id):
     cmd = ["ffmpeg", "-nostdin", "-loglevel", "error",
            "-i", f"https://i.ytimg.com/vi/{video_id}/mqdefault.jpg",
-           "-vf", "scale=64:36", "-frames:v", "1", "-pix_fmt", "yuvj420p",
+           "-vf", "scale=128:72", "-frames:v", "1", "-pix_fmt", "yuvj420p",
            "-f", "mjpeg", "pipe:1"]
     try:
         return subprocess.run(cmd, capture_output=True, timeout=10).stdout
@@ -292,6 +292,10 @@ def page(start, text):
         if text == "@home":
             if start == 0 or text != query:
                 query, entries = text, read_list(SARAN) or build_home()
+        elif text == "@res":
+            if start == 0 or text != query:
+                saved = positions()
+                query, entries = text, [e for e in load("@his") if e["id"] in saved]
         elif text in FILES:
             if start == 0 or text != query:
                 query, entries = text, load(text)
@@ -313,10 +317,12 @@ def page(start, text):
     with ThreadPoolExecutor(PAGE) as pool:
         images = list(pool.map(thumbnail, [e["id"] for e in chosen]))
     data = bytes([len(chosen)])
+    saved = positions()
     for e, img in zip(chosen, images):
         sec = int(e.get("duration") or 0)
         dur = f"{sec // 60}:{sec % 60:02d}" if sec else "LIVE"
-        data += struct.pack("<160s8sI", clean(e.get("title")).encode(), dur.encode()[:7], len(img)) + img
+        done = min(99, int(saved.get(e["id"], 0)) * 100 // sec) if sec else 0
+        data += struct.pack("<160s8sBI", clean(e.get("title")).encode(), dur.encode()[:7], done, len(img)) + img
     return data
 
 
