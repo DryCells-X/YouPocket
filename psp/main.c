@@ -23,7 +23,7 @@ PSP_MODULE_INFO("YouPocket", 0, 1, 4);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
-#define VERSI     "1.7.1"
+#define VERSI     "1.7.5"
 #define SAMPLES   2944
 #define AUDIO_LEN (SAMPLES * 4)
 #define MAX_JPEG  (256 * 1024)
@@ -37,6 +37,7 @@ static int back = 1, port = 8000, channel;
 static char ip[64] = "127.0.0.1";
 static char query[64], last[64];
 static int count, at_end;
+static int subtitle, seek_sub, pill_y = 252;
 static int start_at, hemat, hemat_awal, otomatis = 1;
 static int lompat = 10, tidur;       /* detik, menit */
 static u64 tidur_habis;
@@ -276,11 +277,12 @@ static void begin(const char *sub) {
 
 /* tombol berbentuk pil, mengembalikan posisi berikutnya */
 static int pill(int x, const char *key_name, const char *label) {
-    if (!strcmp(key_name, "L/R")) x = button(&BTN_R, button(&BTN_L, x, 252), 252);
+    if (!strcmp(key_name, "L/R")) x = button(&BTN_R, button(&BTN_L, x, pill_y), pill_y);
     else x = button(!strcmp(key_name, "X") ? &BTN_X : !strcmp(key_name, "O") ? &BTN_O :
                     !strcmp(key_name, "[]") ? &BTN_SQUARE : !strcmp(key_name, "START") ? &BTN_START :
-                    &BTN_TRIANGLE, x, 252);
-    text(x + 1, 258, WHITE, label);
+                    !strcmp(key_name, "SELECT") ? &BTN_SELECT :
+                    &BTN_TRIANGLE, x, pill_y);
+    text(x + 1, pill_y + 6, WHITE, label);
     return x + width(label) + 12;
 }
 
@@ -391,6 +393,7 @@ static void seek_anim(void) {
         else rect(214 + i * 20, 116, 10, 10, col);
     }
     if (seek_dir) sprintf(t, "%c%ds", seek_dir > 0 ? '+' : '-', lompat);
+    else if (seek_sub) sprintf(t, "Sub %s", subtitle ? "ON" : "OFF");
     else sprintf(t, "%s", hemat ? _(SAVER) : _(NORMAL));
     text(240 - width(t) / 2, 137, WHITE, t);
     icon(220, 160, 1, _(CANCEL));
@@ -429,6 +432,8 @@ static void overlay(int index, int frames, int paused) {
     text(90, 239, GREY, t);
     sprintf(t, "%ds >", lompat);
     text(348, 239, GREY, t);
+    button(&BTN_SELECT, 186, 214);
+    text(218, 221, GREY, subtitle ? "Sub ON" : "Sub OFF");
     button(&BTN_SQUARE, 312, 213);
     text(334, 221, GREY, hemat ? _(SAVER) : _(NORMAL));
     pill(16, "X", paused ? _(PLAY) : _(PAUSE));
@@ -444,7 +449,7 @@ static int play(int index) {
 
     seek_idx = index;
     if (!seek_len) notice(_(LOADING), name[index]);
-    sprintf(cmd, "P %d %d %d\n", index, start_at, hemat);
+    sprintf(cmd, "P %d %d %d\n", index, start_at, hemat | subtitle * 2);
     s = request(cmd);
     if (s < 0) { seek_len = 0; message(_(NO_SERVER)); return -1; }
     sceCtrlPeekBufferPositive(&pad, 1);
@@ -470,7 +475,16 @@ static int play(int index) {
             next = index;                     /* putar ulang dari posisi baru */
             break;
         }
+        if (hit & PSP_CTRL_SELECT) {
+            subtitle = !subtitle;
+            start_at = seconds(dur[index]) ? now : 0;
+            seek_dir = 0; seek_sub = 1;
+            if (shown) seek_len = shown;
+            next = index;
+            break;
+        }
         if (hit & PSP_CTRL_SQUARE) {
+            seek_sub = 0;
             hemat = !hemat;
             seek_dir = 0;
             if (shown) seek_len = shown;
@@ -625,6 +639,17 @@ static void wrap(int x, int y, int w, int lines, unsigned int col, const char *s
     }
 }
 
+static void download(int index) {
+    char cmd[16];
+    unsigned char r = 2;
+    int s;
+    sprintf(cmd, "D %d\n", index);
+    s = request(cmd);
+    if (s >= 0) { got = 0; recv_wait(s, &r, 1); sceNetInetClose(s); }
+    message(r == 1 ? "Mengunduh. Biarkan server tetap berjalan." : r == 0 ? "Unduhan dihapus." :
+            r == 3 ? "Masih diunduh." : "Gagal.");
+}
+
 static void results(void) {
     int sel = 0, i, x;
     int home = !strcmp(last, "@home");
@@ -636,7 +661,8 @@ static void results(void) {
         int i_sel = sel - base;
         glide(6 + (i_sel % 2) * 236, top + (i_sel / 2) * step - 2);
         begin(home ? 0 : !strcmp(last, "@fav") ? _(FAVORITES) : !strcmp(last, "@his") ? _(HISTORY)
-                  : !strcmp(last, "@res") ? _(CONTINUE_W) : last);
+                  : !strcmp(last, "@res") ? _(CONTINUE_W) : !strcmp(last, "@off") ? "Offline"
+                  : !strcmp(last, "@ch") ? "Channel" : last);
         rect(ax, ay, 232, 58, ACC);
         for (i = 0; i < n && base + i < count; i++) {
             int cx = 8 + (i % 2) * 236, cy = top + (i / 2) * step;
@@ -649,9 +675,26 @@ static void results(void) {
         x = pill(x, "[]", _(FAVORITE));
         if (home) pill(pill(x, "L/R", "Tab"), "START", _(NEW));
         else pill(x, "O", _(BACK));
+        pill_y = 232;
+        pill(pill(8, "/\\", "Channel"), "SELECT", !strcmp(last, "@off") ? "Hapus" : "Unduh");
+        pill_y = 252;
         flip();
         k = input();
         if (switch_tab(k)) return;
+        if (k & PSP_CTRL_SELECT) {
+            download(sel);
+            if (!strcmp(last, "@off")) { count = at_end = 0; fetch(); sel = 0; continue; }
+        }
+        if (k & PSP_CTRL_TRIANGLE) {
+            sprintf(query, "@ch %d", sel);
+            strcpy(last, query);
+            query[0] = 0;
+            count = at_end = sel = 0;
+            fetch();
+            strcpy(last, "@ch");
+            home = 0;
+            continue;
+        }
         if ((k & PSP_CTRL_LEFT) && sel > 0) sel--;
         if (k & PSP_CTRL_UP) sel = sel - 2 > 0 ? sel - 2 : 0;
         if (k & (PSP_CTRL_DOWN | PSP_CTRL_RIGHT)) {
@@ -963,7 +1006,7 @@ static void library(void) {
             }
             text(x + 73 - width(title[i]) / 2, y + 76, WHITE, title[i]);
         }
-        pill(pill(pill(8, "X", _(SELECT_)), "L/R", "Tab"), "START", _(EXIT));
+        pill(pill(pill(pill(8, "X", _(SELECT_)), "L/R", "Tab"), "START", _(EXIT)), "/\\", "Offline");
         flip();
         k = input();
         if (switch_tab(k)) return;
@@ -972,6 +1015,7 @@ static void library(void) {
         if (k & (PSP_CTRL_UP | PSP_CTRL_DOWN)) sel = (sel + 3) % 6;
         if (k & PSP_CTRL_CROSS) { strcpy(query, find[sel]); search(); query[0] = 0; }
         if (k & PSP_CTRL_CIRCLE) tab = 0;
+        if (k & PSP_CTRL_TRIANGLE) { strcpy(query, "@off"); search(); query[0] = 0; }
         if (k & PSP_CTRL_START) running = 0;
     }
 }

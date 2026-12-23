@@ -11,7 +11,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
-VERSI = "1.7.1"
+VERSI = "1.7.5"
 PORT = 8000
 PAGE = 6
 FPS = 15
@@ -275,7 +275,97 @@ def clean(text):
     return text.encode()[:159].decode("utf-8", "ignore") or "(no title)"
 
 
+DL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "unduhan")
+FILES["@off"] = os.path.join(DL, "daftar.json")
+busy, subs, chan = set(), {}, [""]
+
+
+def cues(info):
+    """subtitle YouTube (json3) menjadi [(mulai, akhir, teks)]"""
+    import urllib.request
+    manual, auto = info.get("subtitles") or {}, info.get("automatic_captions") or {}
+    for tracks, lang in ((manual, "id"), (manual, "en"), (auto, "id-orig"), (auto, "en-orig"), (auto, "id")):
+        link = next((t["url"] for t in tracks.get(lang, []) if t.get("ext") == "json3"), None)
+        if not link:
+            continue
+        try:
+            with urllib.request.urlopen(link, timeout=15) as f:
+                events = json.load(f).get("events", [])
+        except (OSError, ValueError):
+            continue
+        out = []
+        for ev in events:
+            text = " ".join("".join(x.get("utf8", "") for x in ev.get("segs", [])).split())
+            if text:
+                a = ev["tStartMs"] / 1000
+                out.append([a, a + ev.get("dDurationMs", 3000) / 1000, text])
+        for one, two in zip(out, out[1:]):
+            one[1] = min(one[1], two[0])
+        return out
+    return []
+
+
+def write_srt(items, start):
+    def t(x):
+        ms = int(x * 1000)
+        return f"{ms // 3600000:02}:{ms // 60000 % 60:02}:{ms // 1000 % 60:02},{ms % 1000:03}"
+    path = os.path.expanduser("~/youpocket_sub.srt")
+    with open(path, "w", encoding="utf-8") as f:
+        n = 0
+        for a, b, text in items:
+            if b > start:
+                n += 1
+                f.write(f"{n}\n{t(max(a - start, 0))} --> {t(b - start)}\n{text}\n\n")
+    return path if n else None
+
+
+def download(e):
+    vid = e["id"]
+    try:
+        os.makedirs(DL, exist_ok=True)
+        target = os.path.join(DL, vid + ".mp4")
+        with ydl(format="18/b[height<=480]/b", noplaylist=True, outtmpl=target) as y:
+            info = y.extract_info(e["url"], download=True)
+        with open(os.path.join(DL, vid + ".sub.json"), "w", encoding="utf-8") as f:
+            json.dump(cues(info), f)
+        image = thumbnail(vid)
+        with open(os.path.join(DL, vid + ".jpg"), "wb") as f:
+            f.write(image)
+        with lock:
+            item = dict(brief(e), file=target)
+            store("@off", [item] + [x for x in load("@off") if x["id"] != vid])
+        print("Unduhan selesai:", e.get("title"))
+    except Exception as err:
+        print("Unduhan gagal:", err)
+    finally:
+        busy.discard(vid)
+
+
+def toggle_download(e):
+    """1 mulai mengunduh, 0 dihapus, 3 sedang berjalan"""
+    vid = e["id"]
+    if vid in busy:
+        return 3
+    with lock:
+        old = load("@off")
+        if any(x["id"] == vid for x in old):
+            for ext in (".mp4", ".sub.json", ".jpg"):
+                try:
+                    os.remove(os.path.join(DL, vid + ext))
+                except OSError:
+                    pass
+            store("@off", [x for x in old if x["id"] != vid])
+            return 0
+    busy.add(vid)
+    threading.Thread(target=download, args=(e,), daemon=True).start()
+    return 1
+
+
 def thumbnail(video_id):
+    local = os.path.join(DL, video_id + ".jpg")
+    if os.path.isfile(local):
+        with open(local, "rb") as f:
+            return f.read()
     cmd = ["ffmpeg", "-nostdin", "-loglevel", "error",
            "-i", f"https://i.ytimg.com/vi/{video_id}/mqdefault.jpg",
            "-vf", "scale=128:72", "-frames:v", "1", "-pix_fmt", "yuvj420p",
@@ -286,10 +376,26 @@ def thumbnail(video_id):
         return b""
 
 
+def channel(text):
+    """'@ch 3' = video lain dari pembuat video nomor 3"""
+    if start_of := text.partition(" ")[2]:
+        e = entries[int(start_of)]
+        with ydl(noplaylist=True) as y:
+            info = y.extract_info(e["url"], download=False)
+        chan[0] = info.get("channel_url") or info.get("uploader_url") or ""
+    if not chan[0]:
+        return []
+    with ydl(extract_flat=True, playlistend=60) as y:
+        return list(y.extract_info(chan[0] + "/videos", download=False)["entries"])
+
+
 def page(start, text):
     global query, entries
     with lock:
-        if text == "@home":
+        if text.startswith("@ch"):
+            if start == 0:
+                query, entries = text, [dict(x) for x in channel(text)]
+        elif text == "@home":
             if start == 0 or text != query:
                 query, entries = text, read_list(SARAN) or build_home()
         elif text == "@res":
@@ -327,6 +433,8 @@ def page(start, text):
 
 
 def resolve(src):
+    if os.path.isfile(src):
+        return src, []
     old = urls.get(src)
     if old and time.time() - old[0] < 1800:
         return old[1]
@@ -336,6 +444,7 @@ def resolve(src):
     found = info["url"], ["-headers", head, "-reconnect", "1",
                           "-reconnect_streamed", "1", "-reconnect_delay_max", "5"]
     urls[src] = (time.time(), found)
+    subs[src] = info
     return found
 
 
@@ -353,8 +462,9 @@ def jpegs(pipe):
         buf += chunk
 
 
-def play(conn, e, start=0, low=False):
-    src = e["url"]
+def play(conn, e, start=0, low=False, sub=False):
+    local = e.get("file") or os.path.join(DL, e["id"] + ".mp4")
+    src = local if os.path.isfile(local) else e["url"]
     procs = []
     sent = 0
     finished = False
@@ -364,13 +474,29 @@ def play(conn, e, start=0, low=False):
             pre = ["-ss", str(start), *pre]
         w, h, q = (320, 180, "12") if low else (480, 272, "7")
 
+        burn = ""
+        if sub:
+            if src == local:
+                try:
+                    with open(os.path.join(DL, e["id"] + ".sub.json"), encoding="utf-8") as f:
+                        items = json.load(f)
+                except (OSError, ValueError):
+                    items = []
+            else:
+                items = cues(subs.get(src, {}))
+            path = write_srt(items, start)
+            if path:
+                burn = f",subtitles={path}:fontsdir=/system/fonts:force_style='FontName=Roboto,FontSize=20'"
+            else:
+                print("Video ini tidak punya subtitle")
+
         def ffmpeg(*out):
             cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", *pre, "-i", url, *out, "pipe:1"]
             procs.append(subprocess.Popen(cmd, stdout=subprocess.PIPE))
             return procs[-1].stdout
 
         video = ffmpeg("-an", "-vf", f"fps={FPS},scale={w}:{h}:force_original_aspect_ratio=decrease,"
-                       f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2", "-q:v", q,
+                       f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2{burn}", "-q:v", q,
                        "-pix_fmt", "yuvj420p", "-f", "mjpeg")
         audio = ffmpeg("-vn", "-ac", "2", "-ar", "44100", "-f", "s16le")
         for frame in jpegs(video):
@@ -401,7 +527,7 @@ def client(conn):
                 start, _, text = arg.partition(" ")
                 print("Mencari:", text, "dari", start)
                 conn.sendall(page(int(start), text))
-            elif cmd in ("P", "F"):
+            elif cmd in ("P", "F", "D"):
                 nums = [int(x) for x in arg.split()]
                 if not nums or not 0 <= nums[0] < len(entries):
                     return
@@ -409,12 +535,15 @@ def client(conn):
                 if cmd == "F":
                     conn.sendall(bytes([favorite(e)]))
                     return
-                start, low = (nums[1:] + [0, 0])[:2]
+                if cmd == "D":
+                    conn.sendall(bytes([toggle_download(e)]))
+                    return
+                start, mode = (nums[1:] + [0, 0])[:2]
                 print("Memutar:", e.get("title"), "dari detik", start)
                 if not start:
                     remember(e)
                 conn.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
-                play(conn, e, start, low)
+                play(conn, e, start, mode & 1, mode & 2)
         except ConnectionError:
             print("PSP berhenti")
         except Exception as e:
