@@ -5,12 +5,13 @@ import os
 import socket
 import struct
 import subprocess
+import sys
 import threading
 import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
-VERSI = "1.4"
+VERSI = "1.4.1"
 PORT = 8000
 PAGE = 5
 FPS = 15
@@ -71,14 +72,66 @@ def cookie_login(path):
     return False
 
 
+POSISI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "posisi.json")
+
+
+def positions():
+    try:
+        with open(POSISI, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_position(e, sec, finished):
+    """Ingat detik terakhir; hapus jika video sudah (hampir) habis."""
+    total = int(e.get("duration") or 0)
+    if not total:
+        return
+    with lock:
+        data = positions()
+        if finished or sec > total - 20:
+            data.pop(e["id"], None)
+        elif sec > 15:
+            data.pop(e["id"], None)
+            data[e["id"]] = int(sec)
+        else:
+            return
+        with open(POSISI, "w", encoding="utf-8") as f:
+            json.dump(dict(list(data.items())[-200:]), f)
+
+
+def update_ytdlp():
+    from importlib.metadata import version
+    old = version("yt-dlp")
+    try:
+        done = subprocess.run([sys.executable, "-m", "pip", "install", "-U", "yt-dlp[default]"],
+                              capture_output=True, timeout=80)
+    except subprocess.TimeoutExpired:
+        return "Update terlalu lama. Coba lewat Termux."
+    if done.returncode:
+        return "Update gagal. Cek internet."
+    new = version("yt-dlp")
+    return "yt-dlp sudah terbaru." if new == old else f"yt-dlp {new}. Restart youpocket."
+
+
 def account(action):
     global query, entries
     if action == "riwayat":
         with lock:
             store("@his", [])
+            if os.path.isfile(POSISI):
+                os.remove(POSISI)
             if query == "@his":
                 query, entries = None, []
         return "Riwayat sudah dihapus."
+    if action.startswith("posisi "):
+        n = action[7:]
+        if n.isdigit() and int(n) < len(entries):
+            return str(positions().get(entries[int(n)]["id"], 0))
+        return "0"
+    if action == "update":
+        return update_ytdlp()
     if action == "cek":
         if not os.path.isfile(COOKIES):
             return "Belum ada cookies."
@@ -196,9 +249,11 @@ def jpegs(pipe):
         buf += chunk
 
 
-def play(conn, src, start=0, low=False):
+def play(conn, e, start=0, low=False):
+    src = e["url"]
     procs = []
     sent = 0
+    finished = False
     try:
         url, pre = resolve(src)
         if start:
@@ -220,8 +275,12 @@ def play(conn, src, start=0, low=False):
             sent += 1
         if not sent:
             urls.pop(src, None)
+        finished = sent > 0
         conn.sendall(struct.pack("<I", 0))
     finally:
+        if sent:
+            # dikurangi 3 detik untuk data yang masih di penampung
+            save_position(e, start + sent * AUDIO_LEN / 4 / 44100 - 3, finished)
         for p in procs:
             p.kill()
             p.wait()
@@ -250,7 +309,8 @@ def client(conn):
                 print("Memutar:", e.get("title"), "dari detik", start)
                 if not start:
                     remember(e)
-                play(conn, e["url"], start, low)
+                conn.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
+                play(conn, e, start, low)
         except ConnectionError:
             print("PSP berhenti")
         except Exception as e:

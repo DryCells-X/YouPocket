@@ -20,7 +20,7 @@ PSP_MODULE_INFO("YouPocket", 0, 1, 4);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
-#define VERSI     "1.4"
+#define VERSI     "1.4.1"
 #define SAMPLES   2944
 #define AUDIO_LEN (SAMPLES * 4)
 #define MAX_JPEG  (256 * 1024)
@@ -132,7 +132,10 @@ static unsigned int key(void) {
 #define WHITE 0xFFFFFFFFu
 #define GREY  0xFFAA9999u
 #define CARD  0xFF3A2826u
-#define ACC   0xFFC8B400u
+static unsigned int ACC = 0xFFC8B400u;
+static const unsigned int tema_warna[4] = { 0xFFC8B400u, 0xFF5050E6u, 0xFF55AA44u, 0xFFCC6699u };
+static const char *tema_nama[4] = { "Biru", "Merah", "Hijau", "Ungu" };
+static int tema;
 #define MAX_ITEMS 300
 #define TW 64
 #define TH 36
@@ -428,6 +431,20 @@ static void favorite(int index) {
     message(r == 1 ? "Disimpan ke Favorit." : r == 0 ? "Dihapus dari Favorit." : "Gagal menyimpan.");
 }
 
+static void ask(const char *action, char *out);
+static int choose(const char *head, const char *what, const char *yes, const char *no);
+
+/* detik awal: posisi tersimpan jika dipilih lanjutkan, selain itu 0 */
+static int resume_at(int index) {
+    char cmd[24], reply[64], what[64];
+    int sec = 0;
+    sprintf(cmd, "posisi %d", index);
+    ask(cmd, reply);
+    if (sscanf(reply, "%d", &sec) != 1 || sec <= 0) return 0;
+    sprintf(what, "Lanjutkan dari %d:%02d?", sec / 60, sec % 60);
+    return choose("Lanjutkan tontonan", what, "Lanjut", "Dari awal") ? sec : 0;
+}
+
 static void results(void) {
     int sel = 0, first, i, y;
     while (running && count) {
@@ -467,7 +484,7 @@ static void results(void) {
         if (k & PSP_CTRL_SQUARE) favorite(sel);
         if (k & PSP_CTRL_CROSS) {
             int n = sel;
-            start_at = 0;
+            start_at = resume_at(sel);
             hemat = hemat_awal;
             while (n >= 0 && running) {
                 sel = n;
@@ -487,6 +504,52 @@ static void search(void) {
     fetch();
     if (count) results();
     else message("Daftar kosong atau tidak ada hasil.");
+}
+
+static void menu(const char *head, const char **item, int n, int sel);
+
+#define MAX_CARI 8
+static int load_searches(char list[MAX_CARI][64]) {
+    int n = 0;
+    FILE *f = fopen("cari.txt", "r");
+    if (!f) return 0;
+    while (n < MAX_CARI && fgets(list[n], 64, f)) {
+        list[n][strcspn(list[n], "\r\n")] = 0;
+        if (list[n][0]) n++;
+    }
+    fclose(f);
+    return n;
+}
+
+static void remember_search(const char *q) {
+    char list[MAX_CARI][64];
+    int i, n = load_searches(list), kept = 1;
+    FILE *f = fopen("cari.txt", "w");
+    if (!f) return;
+    fprintf(f, "%s\n", q);
+    for (i = 0; i < n && kept < MAX_CARI; i++)
+        if (strcmp(list[i], q)) { fprintf(f, "%s\n", list[i]); kept++; }
+    fclose(f);
+}
+
+/* 1 jika sebuah kata dipilih dan disalin ke query */
+static int recent_searches(void) {
+    char list[MAX_CARI][64];
+    const char *item[MAX_CARI];
+    int i, sel = 0, n = load_searches(list);
+    if (!n) { message("Belum ada riwayat pencarian."); return 0; }
+    for (i = 0; i < n; i++) item[i] = list[i];
+    while (running) {
+        unsigned int k;
+        menu("Pencarian terakhir", item, n, sel);
+        flip();
+        k = key();
+        if (k & PSP_CTRL_UP) sel = (sel + n - 1) % n;
+        if (k & PSP_CTRL_DOWN) sel = (sel + 1) % n;
+        if (k & PSP_CTRL_CROSS) { strcpy(query, list[sel]); return 1; }
+        if (k & PSP_CTRL_CIRCLE) return 0;
+    }
+    return 0;
 }
 
 static void keyboard(void) {
@@ -510,6 +573,7 @@ static void keyboard(void) {
         icon(120, 240, 2, "Hapus");
         icon(210, 240, 3, "Spasi");
         icon(30, 260, 1, "Beranda");
+        text(130, 257, GREY, "SELECT: Riwayat cari");
         rect(358, 230, 102, 22, ACC);
         text(374, 237, WHITE, "START Cari");
         flip();
@@ -521,14 +585,15 @@ static void keyboard(void) {
         if ((k & PSP_CTRL_CROSS) && len < 50) { query[len] = row[y][x]; query[len + 1] = 0; }
         if ((k & PSP_CTRL_TRIANGLE) && len && len < 50) strcat(query, " ");
         if ((k & PSP_CTRL_SQUARE) && len) query[len - 1] = 0;
-        if ((k & PSP_CTRL_START) && len) search();
+        if ((k & PSP_CTRL_START) && len) { remember_search(query); search(); }
+        if ((k & PSP_CTRL_SELECT) && recent_searches()) { remember_search(query); search(); }
         if (k & PSP_CTRL_CIRCLE) return;
     }
 }
 
 static void save_settings(void) {
     FILE *f = fopen("setting.txt", "w");
-    if (f) { fprintf(f, "%d %d %d\n", hemat_awal, otomatis, lompat); fclose(f); }
+    if (f) { fprintf(f, "%d %d %d %d\n", hemat_awal, otomatis, lompat, tema); fclose(f); }
 }
 
 /* kirim perintah akun/versi, balasan teks 64 byte */
@@ -549,21 +614,21 @@ static void menu(const char *head, const char **item, int n, int sel) {
     int i;
     begin(head);
     for (i = 0; i < n; i++) {
-        int y = 38 + i * 29;
-        if (i == sel) rect(17, y - 2, 446, 29, ACC);
-        rect(20, y, 440, 25, CARD);
-        text(34, y + 9, WHITE, item[i]);
+        int y = 38 + i * 23;
+        if (i == sel) rect(17, y - 2, 446, 25, ACC);
+        rect(20, y, 440, 21, CARD);
+        text(34, y + 7, WHITE, item[i]);
     }
     fill(0, 248, 480, 24, CARD);
     icon(20, 260, 0, "Pilih");
     icon(100, 260, 1, "Kembali");
 }
 
-static int confirm(const char *what) {
-    notice("Yakin?", what);
+static int choose(const char *head, const char *what, const char *yes, const char *no) {
+    notice(head, what);
     back ^= 1;
-    icon(150, 200, 0, "Ya");
-    icon(270, 200, 1, "Batal");
+    icon(130, 200, 0, yes);
+    icon(270, 200, 1, no);
     back ^= 1;
     while (running) {
         unsigned int k = key();
@@ -572,6 +637,8 @@ static int confirm(const char *what) {
     }
     return 0;
 }
+
+static int confirm(const char *what) { return choose("Yakin?", what, "Ya", "Batal"); }
 
 static void akun(void) {
     static const char *item[3] = { "Cek cookies", "Impor cookies dari Download", "Hapus cookies" };
@@ -607,8 +674,10 @@ static void about(void) {
 }
 
 static void settings(void) {
-    char quality[48], autoplay[48], skip[48], timer[48], reply[64];
-    const char *item[7] = { "Akun", quality, autoplay, skip, timer, "Hapus riwayat",
+    char quality[48], autoplay[48], skip[48], timer[48], theme[48], reply[64];
+    const char *item[9] = { "Akun", quality, autoplay, skip, timer, theme,
+                            "Hapus riwayat",
+                            "Update yt-dlp",
                             "Tentang (versi " VERSI ")" };
     int sel = 0;
     while (running) {
@@ -618,11 +687,12 @@ static void settings(void) {
         sprintf(skip, "Lompat maju/mundur: %d detik", lompat);
         if (tidur) sprintf(timer, "Timer tidur: %d menit", tidur);
         else strcpy(timer, "Timer tidur: Mati");
-        menu("Pengaturan", item, 7, sel);
+        sprintf(theme, "Tema warna: %s", tema_nama[tema]);
+        menu("Pengaturan", item, 9, sel);
         flip();
         k = key();
-        if (k & PSP_CTRL_UP) sel = (sel + 6) % 7;
-        if (k & PSP_CTRL_DOWN) sel = (sel + 1) % 7;
+        if (k & PSP_CTRL_UP) sel = (sel + 8) % 9;
+        if (k & PSP_CTRL_DOWN) sel = (sel + 1) % 9;
         if (k & PSP_CTRL_CROSS) {
             if (sel == 0) akun();
             else if (sel == 1) { hemat_awal = !hemat_awal; save_settings(); }
@@ -632,12 +702,17 @@ static void settings(void) {
                 tidur = tidur == 0 ? 15 : tidur == 15 ? 30 : tidur == 30 ? 60 : 0;
                 tidur_habis = tidur ? sceKernelGetSystemTimeWide() + (u64)tidur * 60 * 1000000 : 0;
             }
-            else if (sel == 5) {
+            else if (sel == 5) { tema = (tema + 1) % 4; ACC = tema_warna[tema]; save_settings(); }
+            else if (sel == 6) {
                 if (confirm("Hapus semua riwayat?")) {
                     ask("riwayat", reply);
+                    remove("cari.txt");
                     if (!strcmp(last, "@his")) count = 0;
                     message(reply);
                 }
+            }
+            else if (sel == 7) {
+                if (confirm("Update yt-dlp sekarang?")) { ask("update", reply); message(reply); }
             }
             else about();
         }
@@ -646,8 +721,8 @@ static void settings(void) {
 }
 
 static void home(void) {
-    static const char *title[8] = { "Cari video", "Hasil terakhir", "Favorit", "Riwayat", "Musik", "Gaming", "Pengaturan", "Keluar" };
-    static const char *find[8] = { 0, 0, "@fav", "@his", "lagu indonesia terbaru", "gaming indonesia", 0, 0 };
+    static const char *title[8] = { "Cari video", "Hasil terakhir", "Favorit", "Riwayat", "Musik", "Gaming", "Lofi", "Keluar" };
+    static const char *find[8] = { 0, 0, "@fav", "@his", "lagu indonesia terbaru", "gaming indonesia", "lofi hip hop", 0 };
     static const unsigned int col[8] = { 0xFFC8B400u, 0xFF33AAEEu, 0xFF5555EEu, 0xFF999944u, 0xFF7755EEu, 0xFF55BB55u, 0xFFCC7799u, 0xFF666666u };
     int sel = 0, i;
     while (running) {
@@ -664,9 +739,10 @@ static void home(void) {
         }
         fill(0, 248, 480, 24, CARD);
         icon(20, 260, 0, "Pilih");
-        text(330, 257, GREY, "D-pad: pindah");
+        text(300, 257, GREY, "SELECT: Pengaturan");
         flip();
         k = key();
+        if (k & PSP_CTRL_SELECT) settings();
         if (k & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) sel ^= 1;
         if (k & PSP_CTRL_UP) sel = (sel + 6) % 8;
         if (k & PSP_CTRL_DOWN) sel = (sel + 2) % 8;
@@ -674,7 +750,6 @@ static void home(void) {
             if (sel == 0) keyboard();
             else if (sel == 1) { if (count) results(); else message("Belum ada hasil. Cari dulu."); }
             else if (find[sel]) { strcpy(query, find[sel]); search(); query[0] = 0; }
-            else if (sel == 6) settings();
             else return;
         }
     }
@@ -719,8 +794,10 @@ int main(void) {
     if (f) { fscanf(f, "%63s %d", ip, &port); fclose(f); }
 
     f = fopen("setting.txt", "r");
-    if (f) { if (fscanf(f, "%d %d %d", &hemat_awal, &otomatis, &lompat) < 2) { hemat_awal = 0; otomatis = 1; }
-        if (lompat != 30 && lompat != 60) lompat = 10; fclose(f); }
+    if (f) { if (fscanf(f, "%d %d %d %d", &hemat_awal, &otomatis, &lompat, &tema) < 2) { hemat_awal = 0; otomatis = 1; }
+        if (lompat != 30 && lompat != 60) lompat = 10;
+        if (tema < 0 || tema > 3) tema = 0;
+        ACC = tema_warna[tema]; fclose(f); }
 
     channel = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, SAMPLES, PSP_AUDIO_FORMAT_STEREO);
     { int i; for (i = 0; i <= 20; i += 2) { splash(i, "Memulai..."); sceKernelDelayThread(40 * 1000); } }
