@@ -79,7 +79,7 @@ echo "--cookies $HOME/cookies.txt" >> ~/.config/yt-dlp/config
 |---|---|
 | Gagal cari/putar | `pip install -U "yt-dlp[default]"` |
 | Diminta verifikasi bot | Ganti jaringan, atau pakai cookies |
-| Server tidak terhubung | Cek `psptube` jalan dan WLAN aktif |
+| Server tidak terhubung | Cek `youpocket` jalan dan WLAN aktif |
 | PSP asli | Belum dites. Server di PC, isi `server.txt` dengan IP PC |
 
 ## ⚙️ Cara Kerja
