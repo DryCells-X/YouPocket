@@ -31,8 +31,8 @@ static unsigned char audio[2][AUDIO_LEN] __attribute__((aligned(64)));
 static unsigned int *vram[2] = { (unsigned int *)0x44000000, (unsigned int *)0x44088000 };
 static int back = 1, port = 8000, channel;
 static char ip[64] = "127.0.0.1";
-static char query[64];
-static int count;
+static char query[64], last[64];
+static int count, at_end;
 static unsigned int held = 0xFFFFFFFF;
 
 static int exit_cb(int a, int b, void *c) { running = 0; return 0; }
@@ -129,7 +129,11 @@ static unsigned int key(void) {
 #define GREY  0xFFAA9999u
 #define CARD  0xFF3A2826u
 #define ACC   0xFFC8B400u
-static char name[5][55], dur[5][9];
+#define MAX_ITEMS 300
+#define TW 64
+#define TH 36
+static char name[MAX_ITEMS][55], dur[MAX_ITEMS][9];
+static unsigned int thumb[MAX_ITEMS][TW * TH];
 
 static void rect(int x, int y, int w, int h, unsigned int c) {
     int i, j;
@@ -283,7 +287,7 @@ static void overlay(int index, int frames, int paused) {
 /* hasil: nomor video berikutnya, atau -1 untuk kembali ke daftar */
 static int play(int index) {
     SceCtrlData pad;
-    char cmd[16];
+    char cmd[24];
     int s, ab = 0, frames = 0, paused = 0, show = 45, next = -1, stopped = 0;
     unsigned int len = 0, shown = 0;
 
@@ -300,7 +304,7 @@ static int play(int index) {
         hit = pad.Buttons & ~held;
         held = pad.Buttons;
         if (hit & PSP_CTRL_CIRCLE) { stopped = 1; break; }
-        if (hit & (PSP_CTRL_RTRIGGER | PSP_CTRL_RIGHT)) { next = (index + 1) % count; break; }
+        if (hit & (PSP_CTRL_RTRIGGER | PSP_CTRL_RIGHT)) { next = index + 1; break; }
         if (hit & (PSP_CTRL_LTRIGGER | PSP_CTRL_LEFT)) { next = (index + count - 1) % count; break; }
         if (hit & PSP_CTRL_TRIANGLE) show = show ? 0 : 45;
         if ((hit & PSP_CTRL_CROSS) && frames) {
@@ -318,7 +322,7 @@ static int play(int index) {
             break;
         }
         if (len == 0) {                       /* video habis: lanjut otomatis */
-            if (frames && index + 1 < count) next = index + 1;
+            if (frames) next = index + 1;
             break;
         }
         if (len > MAX_JPEG) break;
@@ -336,62 +340,111 @@ static int play(int index) {
     return next;
 }
 
-static void results(void) {
-    int sel = 0, i;
-    while (running) {
-        unsigned int k;
-        begin(query);
-        for (i = 0; i < count; i++) {
-            int top = 34 + i * 42;
-            char no[2] = { '1' + i, 0 };
-            if (i == sel) rect(6, top - 2, 468, 42, ACC);
-            rect(8, top, 464, 38, CARD);
-            rect(16, top + 8, 22, 22, i == sel ? ACC : 0xFF5A4644u);
-            text(24, top + 16, WHITE, no);
-            text(48, top + 8, WHITE, name[i]);
-            text(48, top + 24, i == sel ? ACC : GREY, dur[i]);
+static void draw_thumb(unsigned int *dst, unsigned char *data, int len) {
+    struct jpeg_decompress_struct d;
+    struct err_mgr err;
+    unsigned char line[TW * 3], *row = line;
+    unsigned int x, y;
+    d.err = jpeg_std_error(&err.pub);
+    err.pub.error_exit = on_jpeg_error;
+    if (setjmp(err.jump)) { jpeg_destroy_decompress(&d); return; }
+    jpeg_create_decompress(&d);
+    jpeg_mem_src(&d, data, len);
+    jpeg_read_header(&d, TRUE);
+    d.out_color_space = JCS_RGB;
+    jpeg_start_decompress(&d);
+    if (d.output_width == TW && d.output_height == TH) {
+        while ((y = d.output_scanline) < TH) {
+            jpeg_read_scanlines(&d, &row, 1);
+            for (x = 0; x < TW; x++)
+                dst[y * TW + x] = 0xFF000000u | (line[x*3+2] << 16) | (line[x*3+1] << 8) | line[x*3];
         }
+        jpeg_finish_decompress(&d);
+    }
+    jpeg_destroy_decompress(&d);
+}
+
+/* ambil satu halaman hasil, mulai dari nomor count */
+static void fetch(void) {
+    char cmd[96];
+    unsigned char n = 0;
+    unsigned int len;
+    int s, i;
+
+    if (at_end || count >= MAX_ITEMS) return;
+    sprintf(cmd, "S %d %s\n", count, last);
+    s = request(cmd);
+    if (s < 0) { message("Server tidak bisa dihubungi."); return; }
+    got = 0;
+    if (recv_wait(s, &n, 1)) {
+        if (n == 0) at_end = 1;
+        for (i = 0; i < n && count < MAX_ITEMS; i++) {
+            memset(name[count], 0, sizeof(name[0]));
+            memset(dur[count], 0, sizeof(dur[0]));
+            memset(thumb[count], 0, sizeof(thumb[0]));
+            if (!recv_wait(s, name[count], 54) || !recv_wait(s, dur[count], 8) ||
+                !recv_wait(s, &len, 4) || len > MAX_JPEG || !recv_wait(s, jpg, len)) break;
+            if (len) draw_thumb(thumb[count], jpg, len);
+            count++;
+        }
+    }
+    sceNetInetClose(s);
+}
+
+static void results(void) {
+    int sel = 0, first, i, y;
+    while (running && count) {
+        unsigned int k;
+        char pos[24];
+        first = sel - 2;
+        if (first > count - 5) first = count - 5;
+        if (first < 0) first = 0;
+        begin(last);
+        sprintf(pos, "%d/%d%s", sel + 1, count, at_end || count >= MAX_ITEMS ? "" : "+");
+        text(420, 11, GREY, pos);
+        for (i = first; i < count && i < first + 5; i++) {
+            int top = 34 + (i - first) * 42;
+            if (i == sel) rect(5, top - 2, 466, 42, ACC);
+            rect(8, top, 460, 38, CARD);
+            for (y = 0; y < TH; y++)
+                memcpy(&vram[back][(top + 1 + y) * 512 + 12], &thumb[i][y * TW], TW * 4);
+            text(84, top + 8, WHITE, name[i]);
+            text(84, top + 24, i == sel ? ACC : GREY, dur[i]);
+        }
+        fill(474, 34, 3, 208, CARD);
+        fill(474, 34 + 188 * sel / (count > 1 ? count - 1 : 1), 3, 20, ACC);
         fill(0, 248, 480, 24, CARD);
         icon(20, 260, 0, "Putar");
         icon(100, 260, 1, "Kembali");
-        text(330, 257, GREY, "Atas/Bawah: pilih");
+        text(250, 257, GREY, "L/R: lompat  Bawah: lagi");
         flip();
         k = key();
-        if (k & PSP_CTRL_UP) sel = (sel + count - 1) % count;
-        if (k & PSP_CTRL_DOWN) sel = (sel + 1) % count;
+        if ((k & PSP_CTRL_UP) && sel > 0) sel--;
+        if ((k & PSP_CTRL_LTRIGGER)) sel = sel > 5 ? sel - 5 : 0;
+        if (k & (PSP_CTRL_DOWN | PSP_CTRL_RTRIGGER)) {
+            sel += (k & PSP_CTRL_DOWN) ? 1 : 5;
+            if (sel >= count - 1) fetch();
+            if (sel >= count) sel = count - 1;
+        }
         if (k & PSP_CTRL_CROSS) {
             int n = sel;
-            while (n >= 0 && running) { sel = n; n = play(n); }
+            while (n >= 0 && running) {
+                sel = n;
+                n = play(sel);
+                if (n >= count) { fetch(); if (n >= count) n = -1; }
+            }
         }
         if (k & PSP_CTRL_CIRCLE) return;
     }
 }
 
 static void search(void) {
-    char cmd[80];
-    unsigned char n = 0;
-    char info[64];
-    int s, i;
-
-    notice("Mencari...", query);
-    sprintf(cmd, "S %s\n", query);
-    s = request(cmd);
-    if (s < 0) { message("Server tidak bisa dihubungi."); return; }
+    strcpy(last, query);
     count = 0;
-    got = 0;
-    if (recv_wait(s, &n, 1) && n <= 5)
-        for (i = 0; i < n; i++) {
-            memset(name[i], 0, sizeof(name[i]));
-            memset(dur[i], 0, sizeof(dur[i]));
-            if (!recv_wait(s, name[i], 54) || !recv_wait(s, dur[i], 8)) break;
-            count++;
-        }
-    sceNetInetClose(s);
+    at_end = 0;
+    fetch();
     if (count) results();
-    else {
-        sprintf(info, "Tidak ada hasil. Diterima %d byte.", got);
-        message(info);
-    }
+    else message("Tidak ada hasil. Cek log server.");
 }
 
 static void keyboard(void) {
@@ -467,6 +520,18 @@ static void home(void) {
     }
 }
 
+static void splash(int step, const char *status) {
+    int y;
+    begin("");
+    rect(204, 74, 72, 52, ACC);
+    for (y = 0; y < 25; y++) fill(230, 88 + y, 3 + 2 * (y < 13 ? y : 24 - y), 1, WHITE);
+    text(216, 140, WHITE, "PSPTube");
+    fill(120, 176, 240, 5, CARD);
+    fill(120, 176, step > 100 ? 240 : step * 240 / 100, 5, ACC);
+    text(240 - (int)strlen(status) * 7 / 2, 194, GREY, status);
+    flip();
+}
+
 static int net_start(void) {
     int state = 0, i;
     sceUtilityLoadNetModule(PSP_NET_MODULE_COMMON);
@@ -476,6 +541,7 @@ static int net_start(void) {
     for (i = 0; i < 200 && running; i++) {
         sceNetApctlGetState(&state);
         if (state == PSP_NET_APCTL_STATE_GOT_IP) return 1;
+        splash(20 + i % 60, "Menyambungkan jaringan...");
         sceKernelDelayThread(50 * 1000);
     }
     return 0;
@@ -493,7 +559,9 @@ int main(void) {
     if (f) { fscanf(f, "%63s %d", ip, &port); fclose(f); }
 
     channel = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, SAMPLES, PSP_AUDIO_FORMAT_STEREO);
+    { int i; for (i = 0; i <= 20; i += 2) { splash(i, "Memulai..."); sceKernelDelayThread(40 * 1000); } }
     if (!net_start()) message("Jaringan gagal. Aktifkan WLAN di PPSSPP.");
+    { int i; for (i = 80; i <= 100; i += 2) { splash(i, "Siap!"); sceKernelDelayThread(30 * 1000); } }
     home();
     sceAudioChRelease(channel);
     sceKernelExitGame();
