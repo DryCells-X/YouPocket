@@ -18,12 +18,13 @@
 #include "lang.h"
 #include "font.h"
 #include "images.h"
+#include "kontrol.h"
 
 PSP_MODULE_INFO("YouPocket", 0, 1, 4);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
-#define VERSI     "1.7.6"
+#define VERSI     "1.7.7"
 #define SAMPLES   2944
 #define AUDIO_LEN (SAMPLES * 4)
 #define MAX_JPEG  (256 * 1024)
@@ -412,19 +413,18 @@ static void overlay(int index, int frames, int paused) {
     pspDebugScreenEnableBackColor(0);
     rect(6, 6, 468, 22, CARD);
     text(14, 13, WHITE, name[index]);
-    rect(6, 196, 468, 70, CARD);
-    fill(16, 204, 448, 4, GREY);
-    if (total) fill(16, 204, 448 * (now < total ? now : total) / total, 4, ACC);
+    rect(6, 186, 468, 84, CARD);
+    fill(16, 192, 448, 4, GREY);
+    if (total) fill(16, 192, 448 * (now < total ? now : total) / total, 4, ACC);
     sprintf(t, "%d:%02d / %s", now / 60, now % 60, dur[index]);
-    text(16, 221, WHITE, t);
+    text(16, 206, WHITE, t);
     sprintf(t, "%d/%d", index + 1, count);
-    text(430, 221, GREY, t);
+    text(430, 206, GREY, t);
 
-    fill(186, 233, 3, 17, WHITE); arrow(190, 233, -1, WHITE);      /* prev */
-    rect(225, 227, 30, 30, ACC);
-    if (paused) arrow(236, 234, 1, WHITE);
-    else { fill(233, 234, 5, 16, WHITE); fill(242, 234, 5, 16, WHITE); }
-    arrow(280, 233, 1, WHITE); fill(291, 233, 3, 17, WHITE);       /* next */
+    draw(&IC_PREV, 182, 231);
+    draw_tint(&IC_CIRCLE, 224, 226, ACC);
+    draw(paused ? &IC_PLAY : &IC_PAUSE, 229, 231);
+    draw(&IC_NEXT, 276, 231);
 
     button(&BTN_L, 146, 233);
     button(&BTN_R, 306, 233);
@@ -432,12 +432,14 @@ static void overlay(int index, int frames, int paused) {
     text(90, 239, GREY, t);
     sprintf(t, "%ds >", lompat);
     text(348, 239, GREY, t);
-    button(&BTN_SELECT, 186, 214);
-    text(218, 221, GREY, subtitle ? "Sub ON" : "Sub OFF");
-    button(&BTN_SQUARE, 312, 213);
-    text(334, 221, GREY, hemat ? _(SAVER) : _(NORMAL));
+    button(&BTN_SELECT, 186, 200);
+    text(218, 206, GREY, subtitle ? "Sub ON" : "Sub OFF");
+    button(&BTN_SQUARE, 312, 200);
+    text(334, 206, GREY, hemat ? _(SAVER) : _(NORMAL));
+    pill_y = 250;
     pill(16, "X", paused ? _(PLAY) : _(PAUSE));
     pill(372, "O", _(BACK));
+    pill_y = 252;
 }
 
 /* hasil: nomor video berikutnya, atau -1 untuk kembali ke daftar */
