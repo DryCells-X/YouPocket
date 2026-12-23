@@ -11,7 +11,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
-VERSI = "1.8.0"
+VERSI = "1.8.2"
 PORT = 8000
 PAGE = 6
 FPS = 15
@@ -297,7 +297,7 @@ def cues(info, want="id"):
     manual, auto = info.get("subtitles") or {}, info.get("automatic_captions") or {}
     other = "en" if want == "id" else "id"
     order = []
-    for code in (want, other):
+    for code in (want,):
         order += [(manual, k) for k in manual if k == code or k.startswith(code + "-")]
         order += [(auto, code + "-orig"), (auto, code)]
     for tracks, lang in order:
@@ -335,12 +335,14 @@ def write_srt(items, start):
     return path if n else None
 
 
-def download(e):
+def download(e, height=360):
     vid = e["id"]
     try:
         os.makedirs(DL, exist_ok=True)
         target = os.path.join(DL, vid + ".mp4")
-        with ydl(format="18/b[height<=480]/b", noplaylist=True, outtmpl=target) as y:
+        fmt = ("bv*[height<=240]+ba/b[height<=240]/18/b" if height == 240
+               else "18/b[height<=360]/b")
+        with ydl(format=fmt, merge_output_format="mp4", noplaylist=True, outtmpl=target) as y:
             info = y.extract_info(e["url"], download=True)
         with open(os.path.join(DL, vid + ".sub.json"), "w", encoding="utf-8") as f:
             json.dump({w: cues(info, w) for w in ("id", "en")}, f)
@@ -357,8 +359,8 @@ def download(e):
         busy.discard(vid)
 
 
-def toggle_download(e):
-    """1 mulai mengunduh, 0 dihapus, 3 sedang berjalan"""
+def toggle_download(e, height=0):
+    """1 mulai mengunduh, 0 dihapus, 3 sedang berjalan, 4 pilih resolusi dulu"""
     vid = e["id"]
     if vid in busy:
         return 3
@@ -372,8 +374,10 @@ def toggle_download(e):
                     pass
             store("@off", [x for x in old if x["id"] != vid])
             return 0
+    if not height:
+        return 4
     busy.add(vid)
-    threading.Thread(target=download, args=(e,), daemon=True).start()
+    threading.Thread(target=download, args=(e, height), daemon=True).start()
     return 1
 
 
@@ -497,7 +501,7 @@ def play(conn, e, start=0, low=False, sub=False, want="id"):
                     with open(os.path.join(DL, e["id"] + ".sub.json"), encoding="utf-8") as f:
                         items = json.load(f)
                     if isinstance(items, dict):     # unduhan lama berupa list
-                        items = items.get(want) or items.get("id") or items.get("en") or []
+                        items = items.get(want) or []
                 except (OSError, ValueError):
                     items = []
             else:
@@ -535,6 +539,28 @@ def play(conn, e, start=0, low=False, sub=False, want="id"):
             p.wait()
 
 
+NAMES = {"id": "Indonesia", "en": "English", "ja": "日本語", "ru": "Русский", "de": "Deutsch"}
+
+
+def sub_list(e):
+    """baris "kode<TAB>nama" untuk subtitle yang tersedia (maks 7)"""
+    path = os.path.join(DL, e["id"] + ".sub.json")
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as f:
+            saved = json.load(f)
+        codes = [k for k, v in saved.items() if v] if isinstance(saved, dict) else ["id"]
+    else:
+        resolve(e["url"])
+        info = subs.get(e["url"], {})
+        manual, auto = info.get("subtitles") or {}, info.get("automatic_captions") or {}
+        codes = [k for k in manual if k != "live_chat"]
+        codes.sort(key=lambda k: k.split("-")[0] not in NAMES)
+        codes += [k[:-5] for k in auto if k.endswith("-orig")]
+        codes += [k for k in ("id", "en") if k in auto]
+    codes = list(dict.fromkeys(c for c in codes if len(c) < 12))[:7]
+    return "".join(f"{c}\t{NAMES.get(c.split('-')[0], c)}\n" for c in codes)
+
+
 def client(conn):
     with conn:
         try:
@@ -546,11 +572,15 @@ def client(conn):
                 start, _, text = arg.partition(" ")
                 print("Mencari:", text, "dari", start)
                 conn.sendall(page(int(start), text))
-            elif cmd in ("P", "F", "D", "Q"):
-                nums = [int(x) for x in arg.split()]
+            elif cmd in ("P", "F", "D", "Q", "L"):
+                parts = arg.split()
+                nums = [int(x) for x in parts[:3]]
                 if not nums or not 0 <= nums[0] < len(entries):
                     return
                 e = entries[nums[0]]
+                if cmd == "L":
+                    conn.sendall(sub_list(e).encode())
+                    return
                 if cmd == "F":
                     conn.sendall(bytes([favorite(e)]))
                     return
@@ -558,14 +588,14 @@ def client(conn):
                     conn.sendall(bytes([toggle_queue(e)]))
                     return
                 if cmd == "D":
-                    conn.sendall(bytes([toggle_download(e)]))
+                    conn.sendall(bytes([toggle_download(e, (nums[1:] + [0])[0])]))
                     return
                 start, mode = (nums[1:] + [0, 0])[:2]
                 print("Memutar:", e.get("title"), "dari detik", start)
                 if not start:
                     remember(e)
                 conn.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
-                play(conn, e, start, mode & 1, mode & 2, "en" if mode & 4 else "id")
+                play(conn, e, start, mode & 1, mode & 2, parts[3] if len(parts) > 3 else "id")
         except ConnectionError:
             print("PSP berhenti")
         except Exception as e:
