@@ -11,7 +11,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
-VERSI = "1.4.1"
+VERSI = "1.4.5"
 PORT = 8000
 PAGE = 5
 FPS = 15
@@ -39,7 +39,7 @@ def store(key, items):
 
 
 def brief(e):
-    return {k: e.get(k) for k in ("id", "title", "duration", "url")}
+    return {k: e.get(k) for k in ("id", "title", "duration", "url", "channel")}
 
 
 def remember(e):
@@ -115,11 +115,60 @@ def update_ytdlp():
     return "yt-dlp sudah terbaru." if new == old else f"yt-dlp {new}. Restart youpocket."
 
 
+SARAN = os.path.join(HERE, "saran.json")
+CARI = os.path.join(HERE, "cari.json")
+TOPIK = ["lagu indonesia terbaru", "gaming indonesia", "lofi hip hop"]
+
+
+def read_list(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def write_list(path, items):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(items, f)
+
+
+def build_home():
+    """Racik saran dari pencarian dan channel tontonan terakhir."""
+    history = load("@his")
+    channels = [e["channel"] for e in history if e.get("channel")]
+    seeds = list(dict.fromkeys(read_list(CARI)[:3] + channels[:2] + TOPIK))[:5]
+
+    def find(term):
+        try:
+            with ydl(extract_flat=True) as y:
+                return list(y.extract_info(f"ytsearch10:{term}", download=False)["entries"])
+        except Exception as e:
+            print("Saran gagal:", term, e)
+            return []
+
+    with ThreadPoolExecutor(5) as pool:
+        found = list(pool.map(find, seeds))
+    seen = {e["id"] for e in history[:30]}
+    mixed = []
+    for i in range(10):          # selang-seling antar topik
+        for group in found:
+            if i < len(group) and group[i]["id"] not in seen:
+                seen.add(group[i]["id"])
+                mixed.append(brief(group[i]))
+    if mixed:
+        write_list(SARAN, mixed)
+    return mixed
+
+
 def account(action):
     global query, entries
     if action == "riwayat":
         with lock:
             store("@his", [])
+            for path in (SARAN, CARI):
+                if os.path.isfile(path):
+                    os.remove(path)
             if os.path.isfile(POSISI):
                 os.remove(POSISI)
             if query == "@his":
@@ -130,6 +179,12 @@ def account(action):
         if n.isdigit() and int(n) < len(entries):
             return str(positions().get(entries[int(n)]["id"], 0))
         return "0"
+    if action == "segar":
+        with lock:
+            fresh = build_home()
+            if query == "@home":
+                query, entries = None, []
+        return "Saran diperbarui." if fresh else "Gagal memperbarui saran."
     if action == "update":
         return update_ytdlp()
     if action == "cek":
@@ -196,13 +251,18 @@ def thumbnail(video_id):
 def page(start, text):
     global query, entries
     with lock:
-        if text in FILES:
+        if text == "@home":
+            if start == 0 or text != query:
+                query, entries = text, read_list(SARAN) or build_home()
+        elif text in FILES:
             if start == 0 or text != query:
                 query, entries = text, load(text)
         elif text != query or start + PAGE > len(entries):
             with ydl(extract_flat=True) as y:
                 info = y.extract_info(f"ytsearch{start + 30}:{text}", download=False)
             fresh = list(info["entries"])
+            if start == 0:
+                write_list(CARI, list(dict.fromkeys([text] + read_list(CARI)))[:5])
             if text != query:
                 query, entries = text, []
             seen = {e["id"] for e in entries}

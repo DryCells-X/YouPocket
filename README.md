@@ -87,3 +87,7 @@ echo "--cookies $HOME/YouPocket/cookies.txt" >> ~/.config/yt-dlp/config
 
 ## 🔨 Build Sendiri
 Lewat GitHub Actions (tab **Actions**), atau `make -C psp` dengan PSPSDK.
+
+## Beranda
+Berisi saran video dari pencarian dan riwayatmu.
+Segitiga: cari, Kotak: favorit, SELECT: menu, START: segarkan.

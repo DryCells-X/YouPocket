@@ -20,7 +20,7 @@ PSP_MODULE_INFO("YouPocket", 0, 1, 4);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
-#define VERSI     "1.4.1"
+#define VERSI     "1.4.5"
 #define SAMPLES   2944
 #define AUDIO_LEN (SAMPLES * 4)
 #define MAX_JPEG  (256 * 1024)
@@ -445,15 +445,19 @@ static int resume_at(int index) {
     return choose("Lanjutkan tontonan", what, "Lanjut", "Dari awal") ? sec : 0;
 }
 
+static void keyboard(void);
+static void main_menu(void);
+
 static void results(void) {
     int sel = 0, first, i, y;
+    int beranda_mode = !strcmp(last, "@home");
     while (running && count) {
         unsigned int k;
         char pos[24];
         first = sel - 2;
         if (first > count - 5) first = count - 5;
         if (first < 0) first = 0;
-        begin(!strcmp(last, "@fav") ? "Favorit" : !strcmp(last, "@his") ? "Riwayat" : last);
+        begin(beranda_mode ? "Beranda" : !strcmp(last, "@fav") ? "Favorit" : !strcmp(last, "@his") ? "Riwayat" : last);
         sprintf(pos, "%d/%d%s", sel + 1, count, at_end || count >= MAX_ITEMS ? "" : "+");
         text(420, 11, GREY, pos);
         for (i = first; i < count && i < first + 5; i++) {
@@ -470,8 +474,13 @@ static void results(void) {
         fill(0, 248, 480, 24, CARD);
         icon(20, 260, 0, "Putar");
         icon(100, 260, 2, "Favorit");
-        icon(200, 260, 1, "Kembali");
-        text(330, 257, GREY, "L/R: lompat");
+        if (beranda_mode) {
+            icon(200, 260, 3, "Cari");
+            text(270, 257, GREY, "SELECT:Menu START:Baru");
+        } else {
+            icon(200, 260, 1, "Kembali");
+            text(330, 257, GREY, "L/R: lompat");
+        }
         flip();
         k = key();
         if ((k & PSP_CTRL_UP) && sel > 0) sel--;
@@ -493,7 +502,20 @@ static void results(void) {
                 if (n >= count) { fetch(); if (n >= count) n = -1; }
             }
         }
-        if (k & PSP_CTRL_CIRCLE) return;
+        if (!beranda_mode) {
+            if (k & PSP_CTRL_CIRCLE) return;
+            continue;
+        }
+        if (k & PSP_CTRL_TRIANGLE) keyboard();
+        if (k & PSP_CTRL_SELECT) main_menu();
+        if (k & PSP_CTRL_START) {
+            char reply[64];
+            notice("Beranda", "Mencari saran baru...");
+            ask("segar", reply);
+            message(reply);
+            count = 0;
+        }
+        if (strcmp(last, "@home")) return;   /* daftar sudah berganti, muat ulang */
     }
 }
 
@@ -720,14 +742,14 @@ static void settings(void) {
     }
 }
 
-static void home(void) {
-    static const char *title[8] = { "Cari video", "Hasil terakhir", "Favorit", "Riwayat", "Musik", "Gaming", "Lofi", "Keluar" };
+static void main_menu(void) {
+    static const char *title[8] = { "Cari video", "Pengaturan", "Favorit", "Riwayat", "Musik", "Gaming", "Lofi", "Keluar" };
     static const char *find[8] = { 0, 0, "@fav", "@his", "lagu indonesia terbaru", "gaming indonesia", "lofi hip hop", 0 };
     static const unsigned int col[8] = { 0xFFC8B400u, 0xFF33AAEEu, 0xFF5555EEu, 0xFF999944u, 0xFF7755EEu, 0xFF55BB55u, 0xFFCC7799u, 0xFF666666u };
     int sel = 0, i;
     while (running) {
         unsigned int k;
-        begin("Beranda");
+        begin("Menu");
         text(16, 38, WHITE, "Mau nonton apa?");
         for (i = 0; i < 8; i++) {
             int x = 16 + (i % 2) * 228, y = 54 + (i / 2) * 48;
@@ -739,19 +761,41 @@ static void home(void) {
         }
         fill(0, 248, 480, 24, CARD);
         icon(20, 260, 0, "Pilih");
-        text(300, 257, GREY, "SELECT: Pengaturan");
+        icon(100, 260, 1, "Beranda");
         flip();
         k = key();
-        if (k & PSP_CTRL_SELECT) settings();
+        if (k & PSP_CTRL_CIRCLE) return;
         if (k & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) sel ^= 1;
         if (k & PSP_CTRL_UP) sel = (sel + 6) % 8;
         if (k & PSP_CTRL_DOWN) sel = (sel + 2) % 8;
         if (k & PSP_CTRL_CROSS) {
             if (sel == 0) keyboard();
-            else if (sel == 1) { if (count) results(); else message("Belum ada hasil. Cari dulu."); }
+            else if (sel == 1) settings();
             else if (find[sel]) { strcpy(query, find[sel]); search(); query[0] = 0; }
-            else return;
+            else { running = 0; return; }
         }
+    }
+}
+
+static void beranda(void) {
+    while (running) {
+        unsigned int k;
+        if (strcmp(last, "@home") || !count) {
+            strcpy(last, "@home");
+            count = 0;
+            at_end = 0;
+            fetch();
+        }
+        if (count) { results(); continue; }
+        notice("Beranda kosong", "Cek server dan internet.");
+        back ^= 1;
+        icon(60, 200, 0, "Coba lagi");
+        icon(200, 200, 3, "Cari");
+        text(300, 197, GREY, "SELECT: Menu");
+        back ^= 1;
+        k = key();
+        if (k & PSP_CTRL_TRIANGLE) keyboard();
+        if (k & PSP_CTRL_SELECT) main_menu();
     }
 }
 
@@ -803,7 +847,7 @@ int main(void) {
     { int i; for (i = 0; i <= 20; i += 2) { splash(i, "Memulai..."); sceKernelDelayThread(40 * 1000); } }
     if (!net_start()) message("Jaringan gagal. Aktifkan WLAN di PPSSPP.");
     { int i; for (i = 80; i <= 100; i += 2) { splash(i, "Siap!"); sceKernelDelayThread(30 * 1000); } }
-    home();
+    beranda();
     sceAudioChRelease(channel);
     sceKernelExitGame();
     return 0;
