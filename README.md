@@ -98,7 +98,7 @@ Video offline ada di **Koleksi > △**. Server tetap perlu berjalan, tetapi tida
 | "Sign in to confirm you're not a bot" | Ganti jaringan dan tunggu |
 | Server tidak bisa dihubungi | Pastikan `youpocket` berjalan dan WLAN PPSSPP aktif |
 | Subtitle tidak muncul | Tidak semua video punya subtitle |
-| Fitur baru tidak jalan | Perbarui `server.py` di folder game, lalu jalankan ulang |
+| Fitur baru tidak jalan | Perbarui `server.py` di folder game, lalu jalankan ulang | Sering kali gagal terhubung karena cookies | untuk cek cookies ada di pengaturan>akun>cek cookies, memasang cookies letakan cookies di folder download lalu pasang cookies di akun juga |
 
 ## Cara kerja
 
