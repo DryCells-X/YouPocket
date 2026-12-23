@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Server PSPTube. Butuh: ffmpeg, nodejs, yt-dlp[default]."""
+import json
 import os
 import socket
 import struct
@@ -18,6 +19,39 @@ COOKIES = os.path.expanduser("~/PSPTube/cookies.txt")   # opsional
 lock = threading.Lock()
 query, entries = None, []   # pencarian terakhir
 urls = {}                   # cache alamat video: url -> (waktu, hasil)
+HERE = os.path.dirname(os.path.abspath(__file__))
+FILES = {"@fav": os.path.join(HERE, "favorit.json"), "@his": os.path.join(HERE, "riwayat.json")}
+
+
+def load(key):
+    try:
+        with open(FILES[key], encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def store(key, items):
+    with open(FILES[key], "w", encoding="utf-8") as f:
+        json.dump(items[:100], f)
+
+
+def brief(e):
+    return {k: e.get(k) for k in ("id", "title", "duration", "url")}
+
+
+def remember(e):
+    with lock:
+        store("@his", [brief(e)] + [x for x in load("@his") if x["id"] != e["id"]])
+
+
+def favorite(e):
+    with lock:
+        old = load("@fav")
+        rest = [x for x in old if x["id"] != e["id"]]
+        added = len(rest) == len(old)
+        store("@fav", [brief(e)] + rest if added else rest)
+    return added
 
 
 def ydl(**extra):
@@ -48,7 +82,10 @@ def thumbnail(video_id):
 def page(start, text):
     global query, entries
     with lock:
-        if text != query or start + PAGE > len(entries):
+        if text in FILES:
+            if start == 0 or text != query:
+                query, entries = text, load(text)
+        elif text != query or start + PAGE > len(entries):
             with ydl(extract_flat=True) as y:
                 info = y.extract_info(f"ytsearch{start + 30}:{text}", download=False)
             fresh = list(info["entries"])
@@ -98,19 +135,22 @@ def jpegs(pipe):
         buf += chunk
 
 
-def play(conn, src):
+def play(conn, src, start=0, low=False):
     procs = []
     sent = 0
     try:
         url, pre = resolve(src)
+        if start:
+            pre = ["-ss", str(start), *pre]
+        w, h, q = (320, 180, "12") if low else (480, 272, "7")
 
         def ffmpeg(*out):
             cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", *pre, "-i", url, *out, "pipe:1"]
             procs.append(subprocess.Popen(cmd, stdout=subprocess.PIPE))
             return procs[-1].stdout
 
-        video = ffmpeg("-an", "-vf", f"fps={FPS},scale=480:272:force_original_aspect_ratio=decrease,"
-                       "pad=480:272:(ow-iw)/2:(oh-ih)/2", "-q:v", "7",
+        video = ffmpeg("-an", "-vf", f"fps={FPS},scale={w}:{h}:force_original_aspect_ratio=decrease,"
+                       f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2", "-q:v", q,
                        "-pix_fmt", "yuvj420p", "-f", "mjpeg")
         audio = ffmpeg("-vn", "-ac", "2", "-ar", "44100", "-f", "s16le")
         for frame in jpegs(video):
@@ -135,10 +175,19 @@ def client(conn):
                 start, _, text = arg.partition(" ")
                 print("Mencari:", text, "dari", start)
                 conn.sendall(page(int(start), text))
-            elif cmd == "P" and arg.isdigit() and int(arg) < len(entries):
-                e = entries[int(arg)]
-                print("Memutar:", e.get("title"))
-                play(conn, e["url"])
+            elif cmd in ("P", "F"):
+                nums = [int(x) for x in arg.split()]
+                if not nums or not 0 <= nums[0] < len(entries):
+                    return
+                e = entries[nums[0]]
+                if cmd == "F":
+                    conn.sendall(bytes([favorite(e)]))
+                    return
+                start, low = (nums[1:] + [0, 0])[:2]
+                print("Memutar:", e.get("title"), "dari detik", start)
+                if not start:
+                    remember(e)
+                play(conn, e["url"], start, low)
         except ConnectionError:
             print("PSP berhenti")
         except Exception as e:

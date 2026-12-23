@@ -33,6 +33,7 @@ static int back = 1, port = 8000, channel;
 static char ip[64] = "127.0.0.1";
 static char query[64], last[64];
 static int count, at_end;
+static int start_at, hemat;
 static unsigned int held = 0xFFFFFFFF;
 
 static int exit_cb(int a, int b, void *c) { running = 0; return 0; }
@@ -258,7 +259,7 @@ static int seconds(const char *s) {
 
 /* panel kontrol di atas video */
 static void overlay(int index, int frames, int paused) {
-    int now = (int)((long long)frames * SAMPLES / 44100), total = seconds(dur[index]);
+    int now = start_at + (int)((long long)frames * SAMPLES / 44100), total = seconds(dur[index]);
     char t[32];
     pspDebugScreenSetBase((u32 *)vram[back]);
     pspDebugScreenEnableBackColor(0);
@@ -280,6 +281,9 @@ static void overlay(int index, int frames, int paused) {
 
     text(160, 253, GREY, "L");
     text(305, 253, GREY, "R");
+    text(90, 241, GREY, "< 10s");
+    text(330, 241, GREY, "10s >");
+    text(330, 221, GREY, hemat ? "[]:Hemat" : "[]:Normal");
     text(16, 253, GREY, paused ? "X: Play" : "X: Pause");
     text(394, 253, GREY, "O: Kembali");
 }
@@ -287,12 +291,12 @@ static void overlay(int index, int frames, int paused) {
 /* hasil: nomor video berikutnya, atau -1 untuk kembali ke daftar */
 static int play(int index) {
     SceCtrlData pad;
-    char cmd[24];
-    int s, ab = 0, frames = 0, paused = 0, show = 45, next = -1, stopped = 0;
+    char cmd[32];
+    int now, s, ab = 0, frames = 0, paused = 0, show = 45, next = -1, stopped = 0;
     unsigned int len = 0, shown = 0;
 
     notice("Memuat video...", name[index]);
-    sprintf(cmd, "P %d\n", index);
+    sprintf(cmd, "P %d %d %d\n", index, start_at, hemat);
     s = request(cmd);
     if (s < 0) { message("Server tidak bisa dihubungi."); return -1; }
     sceCtrlPeekBufferPositive(&pad, 1);
@@ -304,8 +308,22 @@ static int play(int index) {
         hit = pad.Buttons & ~held;
         held = pad.Buttons;
         if (hit & PSP_CTRL_CIRCLE) { stopped = 1; break; }
-        if (hit & (PSP_CTRL_RTRIGGER | PSP_CTRL_RIGHT)) { next = index + 1; break; }
-        if (hit & (PSP_CTRL_LTRIGGER | PSP_CTRL_LEFT)) { next = (index + count - 1) % count; break; }
+        now = start_at + (int)((long long)frames * SAMPLES / 44100);
+        if ((hit & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) && seconds(dur[index])) {
+            now += (hit & PSP_CTRL_RIGHT) ? 10 : -10;
+            if (now > seconds(dur[index]) - 5) now = seconds(dur[index]) - 5;
+            start_at = now > 0 ? now : 0;
+            next = index;                     /* putar ulang dari posisi baru */
+            break;
+        }
+        if (hit & PSP_CTRL_SQUARE) {
+            hemat = !hemat;
+            start_at = seconds(dur[index]) ? now : 0;
+            next = index;
+            break;
+        }
+        if (hit & PSP_CTRL_RTRIGGER) { next = index + 1; break; }
+        if (hit & PSP_CTRL_LTRIGGER) { next = (index + count - 1) % count; break; }
         if (hit & PSP_CTRL_TRIANGLE) show = show ? 0 : 45;
         if ((hit & PSP_CTRL_CROSS) && frames) {
             paused = !paused;
@@ -391,6 +409,16 @@ static void fetch(void) {
     sceNetInetClose(s);
 }
 
+static void favorite(int index) {
+    char cmd[16];
+    unsigned char r = 2;
+    int s;
+    sprintf(cmd, "F %d\n", index);
+    s = request(cmd);
+    if (s >= 0) { got = 0; recv_wait(s, &r, 1); sceNetInetClose(s); }
+    message(r == 1 ? "Disimpan ke Favorit." : r == 0 ? "Dihapus dari Favorit." : "Gagal menyimpan.");
+}
+
 static void results(void) {
     int sel = 0, first, i, y;
     while (running && count) {
@@ -399,7 +427,7 @@ static void results(void) {
         first = sel - 2;
         if (first > count - 5) first = count - 5;
         if (first < 0) first = 0;
-        begin(last);
+        begin(!strcmp(last, "@fav") ? "Favorit" : !strcmp(last, "@his") ? "Riwayat" : last);
         sprintf(pos, "%d/%d%s", sel + 1, count, at_end || count >= MAX_ITEMS ? "" : "+");
         text(420, 11, GREY, pos);
         for (i = first; i < count && i < first + 5; i++) {
@@ -415,8 +443,9 @@ static void results(void) {
         fill(474, 34 + 188 * sel / (count > 1 ? count - 1 : 1), 3, 20, ACC);
         fill(0, 248, 480, 24, CARD);
         icon(20, 260, 0, "Putar");
-        icon(100, 260, 1, "Kembali");
-        text(250, 257, GREY, "L/R: lompat  Bawah: lagi");
+        icon(100, 260, 2, "Favorit");
+        icon(200, 260, 1, "Kembali");
+        text(330, 257, GREY, "L/R: lompat");
         flip();
         k = key();
         if ((k & PSP_CTRL_UP) && sel > 0) sel--;
@@ -426,11 +455,14 @@ static void results(void) {
             if (sel >= count - 1) fetch();
             if (sel >= count) sel = count - 1;
         }
+        if (k & PSP_CTRL_SQUARE) favorite(sel);
         if (k & PSP_CTRL_CROSS) {
             int n = sel;
+            start_at = 0;
             while (n >= 0 && running) {
                 sel = n;
                 n = play(sel);
+                if (n != sel) start_at = 0;
                 if (n >= count) { fetch(); if (n >= count) n = -1; }
             }
         }
@@ -444,7 +476,7 @@ static void search(void) {
     at_end = 0;
     fetch();
     if (count) results();
-    else message("Tidak ada hasil. Cek log server.");
+    else message("Daftar kosong atau tidak ada hasil.");
 }
 
 static void keyboard(void) {
@@ -485,23 +517,21 @@ static void keyboard(void) {
 }
 
 static void home(void) {
-    static const char *title[6] = { "Cari video", "Musik", "Gaming", "Lofi", "Hasil terakhir", "Keluar" };
-    static const char *sub[6] = { "Ketik judul", "Lagu terbaru", "Video game", "Santai, belajar", "Daftar tadi", "Tutup PSPTube" };
-    static const char *find[6] = { 0, "lagu indonesia terbaru", "gaming indonesia", "lofi hip hop", 0, 0 };
-    static const unsigned int col[6] = { 0xFFC8B400u, 0xFF7755EEu, 0xFF55BB55u, 0xFFCC7799u, 0xFF33AAEEu, 0xFF666666u };
+    static const char *title[8] = { "Cari video", "Hasil terakhir", "Favorit", "Riwayat", "Musik", "Gaming", "Lofi", "Keluar" };
+    static const char *find[8] = { 0, 0, "@fav", "@his", "lagu indonesia terbaru", "gaming indonesia", "lofi hip hop", 0 };
+    static const unsigned int col[8] = { 0xFFC8B400u, 0xFF33AAEEu, 0xFF5555EEu, 0xFF999944u, 0xFF7755EEu, 0xFF55BB55u, 0xFFCC7799u, 0xFF666666u };
     int sel = 0, i;
     while (running) {
         unsigned int k;
         begin("Beranda");
         text(16, 38, WHITE, "Mau nonton apa?");
-        for (i = 0; i < 6; i++) {
-            int x = 16 + (i % 2) * 228, y = 56 + (i / 2) * 60;
-            if (i == sel) rect(x - 3, y - 3, 226, 58, WHITE);
-            rect(x, y, 220, 52, CARD);
-            rect(x + 8, y + 8, 36, 36, col[i]);
-            arrow(x + 21, y + 18, 1, WHITE);
-            text(x + 54, y + 14, WHITE, title[i]);
-            text(x + 54, y + 32, GREY, sub[i]);
+        for (i = 0; i < 8; i++) {
+            int x = 16 + (i % 2) * 228, y = 54 + (i / 2) * 48;
+            if (i == sel) rect(x - 3, y - 3, 226, 48, WHITE);
+            rect(x, y, 220, 42, CARD);
+            rect(x + 7, y + 6, 30, 30, col[i]);
+            arrow(x + 17, y + 13, 1, WHITE);
+            text(x + 48, y + 18, WHITE, title[i]);
         }
         fill(0, 248, 480, 24, CARD);
         icon(20, 260, 0, "Pilih");
@@ -509,12 +539,12 @@ static void home(void) {
         flip();
         k = key();
         if (k & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) sel ^= 1;
-        if (k & PSP_CTRL_UP) sel = (sel + 4) % 6;
-        if (k & PSP_CTRL_DOWN) sel = (sel + 2) % 6;
+        if (k & PSP_CTRL_UP) sel = (sel + 6) % 8;
+        if (k & PSP_CTRL_DOWN) sel = (sel + 2) % 8;
         if (k & PSP_CTRL_CROSS) {
             if (sel == 0) keyboard();
-            else if (find[sel]) { strcpy(query, find[sel]); search(); }
-            else if (sel == 4) { if (count) results(); else message("Belum ada hasil. Cari dulu."); }
+            else if (sel == 1) { if (count) results(); else message("Belum ada hasil. Cari dulu."); }
+            else if (find[sel]) { strcpy(query, find[sel]); search(); query[0] = 0; }
             else return;
         }
     }
