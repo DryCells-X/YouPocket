@@ -41,7 +41,7 @@ bash pasang.sh
 3. Di PPSSPP: **Settings > Networking > Enable networking/WLAN**.
 
 ## ▶️ Cara Pakai
-1. Ketik `psptube` di Termux, biarkan berjalan.
+1. Ketik `youpocket` di Termux, biarkan berjalan.
 2. Buka **YouPocket** di PPSSPP.
 3. Matikan server dengan `CTRL + C`.
 
