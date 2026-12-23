@@ -11,7 +11,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
-VERSI = "1.5.0"
+VERSI = "1.5.1"
 PORT = 8000
 PAGE = 5
 FPS = 15
@@ -117,7 +117,7 @@ def update_ytdlp():
 
 SARAN = os.path.join(HERE, "saran.json")
 CARI = os.path.join(HERE, "cari.json")
-TOPIK = ["lagu indonesia terbaru", "gaming indonesia", "lofi hip hop"]
+TOPIK = ["musik indonesia", "gaming indonesia", "lofi hip hop"]
 
 
 def read_list(path):
@@ -134,18 +134,18 @@ def write_list(path, items):
 
 
 # topik beranda per bahasa: 0 EN, 1 ID, 2 RU, 3 DE, 4 JA
-TOPIK_BAHASA = [["new music hits", "gaming", "lofi hip hop"],
+TOPIK_BAHASA = [["english songs", "gaming", "lofi hip hop"],
                 TOPIK,
-                ["russian music hits", "russian gaming", "lofi hip hop"],
-                ["deutsche musik neu", "gaming deutsch", "lofi hip hop"],
-                ["japanese music new", "japanese gaming", "lofi hip hop"]]
+                ["русская музыка", "игры прохождение", "lofi hip hop"],
+                ["deutsche Musik", "Gaming Deutsch", "lofi hip hop"],
+                ["邦楽", "ゲーム実況", "lofi hip hop"]]
 BAHASA = os.path.join(HERE, "bahasa.json")
 
 
 def set_language(n):
     with lock:
-        if read_list(BAHASA) != [n]:
-            write_list(BAHASA, [n])
+        if read_list(BAHASA) != [n, VERSI]:
+            write_list(BAHASA, [n, VERSI])
             if os.path.isfile(SARAN):
                 os.remove(SARAN)
 
@@ -253,10 +253,26 @@ def ydl(**extra):
     return yt_dlp.YoutubeDL(opts)
 
 
+def shown(c):
+    """True jika huruf ini ada di font PSP."""
+    n = ord(c)
+    if (32 <= n < 127 or 0xA0 <= n <= 0xFF or 0x400 <= n <= 0x45F
+            or 0x3000 <= n <= 0x30FF or 0x2010 <= n <= 0x2027):
+        return True
+    if n < 128 or n > 0xFFFF:
+        return False
+    try:
+        c.encode("euc_jp")
+        return True
+    except UnicodeError:
+        return False
+
+
 def clean(text):
-    text = unicodedata.normalize("NFKD", text or "")
-    text = text.encode("ascii", "ignore").decode()
-    return " ".join(text.split())[:53] or "(tanpa judul)"
+    text = unicodedata.normalize("NFKC", text or "")
+    text = " ".join("".join(c for c in text if shown(c) or c.isspace()).split())
+    # potong di 159 byte tanpa memenggal huruf
+    return text.encode()[:159].decode("utf-8", "ignore") or "(no title)"
 
 
 def thumbnail(video_id):
@@ -300,7 +316,7 @@ def page(start, text):
     for e, img in zip(chosen, images):
         sec = int(e.get("duration") or 0)
         dur = f"{sec // 60}:{sec % 60:02d}" if sec else "LIVE"
-        data += struct.pack("<54s8sI", clean(e.get("title")).encode(), dur.encode()[:7], len(img)) + img
+        data += struct.pack("<160s8sI", clean(e.get("title")).encode(), dur.encode()[:7], len(img)) + img
     return data
 
 
@@ -371,7 +387,7 @@ def play(conn, e, start=0, low=False):
 def client(conn):
     with conn:
         try:
-            line = conn.makefile("rb").readline().decode("ascii", "ignore").strip()
+            line = conn.makefile("rb").readline().decode("utf-8", "ignore").strip()
             cmd, _, arg = line.partition(" ")
             if cmd == "C":
                 conn.sendall(account(arg).encode()[:63].ljust(64, b"\0"))

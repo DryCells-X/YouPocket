@@ -22,7 +22,7 @@ PSP_MODULE_INFO("YouPocket", 0, 1, 4);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
-#define VERSI     "1.5.0"
+#define VERSI     "1.5.1"
 #define SAMPLES   2944
 #define AUDIO_LEN (SAMPLES * 4)
 #define MAX_JPEG  (256 * 1024)
@@ -140,7 +140,7 @@ static int tema;
 #define MAX_ITEMS 300
 #define TW 64
 #define TH 36
-static char name[MAX_ITEMS][55], dur[MAX_ITEMS][9];
+static char name[MAX_ITEMS][161], dur[MAX_ITEMS][9];
 static unsigned int thumb[MAX_ITEMS][TW * TH];
 
 static void rect(int x, int y, int w, int h, unsigned int c) {
@@ -165,9 +165,13 @@ static unsigned int next_cp(const char **s) {
 }
 
 static int glyph(unsigned int cp) {
-    int i;
-    for (i = 0; i < (int)(sizeof(GLYPH) / sizeof(GLYPH[0])); i++)
-        if (GLYPH[i].cp == cp) return i;
+    int lo = 0, hi = (int)(sizeof(GLYPH) / sizeof(GLYPH[0])) - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        if (GLYPH[mid].cp == cp) return mid;
+        if (GLYPH[mid].cp < cp) lo = mid + 1;
+        else hi = mid - 1;
+    }
     return -1;
 }
 
@@ -454,7 +458,7 @@ static void fetch(void) {
             memset(name[count], 0, sizeof(name[0]));
             memset(dur[count], 0, sizeof(dur[0]));
             memset(thumb[count], 0, sizeof(thumb[0]));
-            if (!recv_wait(s, name[count], 54) || !recv_wait(s, dur[count], 8) ||
+            if (!recv_wait(s, name[count], 160) || !recv_wait(s, dur[count], 8) ||
                 !recv_wait(s, &len, 4) || len > MAX_JPEG || !recv_wait(s, jpg, len)) break;
             if (len) draw_thumb(thumb[count], jpg, len);
             count++;
@@ -818,9 +822,6 @@ static void settings(void) {
 }
 
 static void main_menu(void) {
-    /* kata pencarian mengikuti bahasa */
-    static const char *music[LANG_COUNT] = { "new music hits", "lagu indonesia terbaru", "russian music hits", "deutsche musik neu", "japanese music new" };
-    static const char *games[LANG_COUNT] = { "gaming", "gaming indonesia", "russian gaming", "gaming deutsch", "japanese gaming" };
     const char *title[8], *find[8] = { 0, 0, "@fav", "@his", 0, 0, "lofi hip hop", 0 };
     static const unsigned int col[8] = { 0xFFC8B400u, 0xFF33AAEEu, 0xFF5555EEu, 0xFF999944u, 0xFF7755EEu, 0xFF55BB55u, 0xFFCC7799u, 0xFF666666u };
     int sel = 0, i;
@@ -828,7 +829,7 @@ static void main_menu(void) {
         unsigned int k;
         title[0] = _(SEARCH); title[1] = _(SETTINGS); title[2] = _(FAVORITES); title[3] = _(HISTORY);
         title[4] = _(MUSIC); title[5] = _(GAMING); title[6] = _(LOFI); title[7] = _(EXIT);
-        find[4] = music[lang]; find[5] = games[lang];
+        find[4] = _(MUSIC_Q); find[5] = _(GAMING_Q);
         begin(_(MENU));
         text(16, 38, WHITE, _(WHAT));
         for (i = 0; i < 8; i++) {
