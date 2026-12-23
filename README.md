@@ -1,35 +1,49 @@
 <div align="center">
 
-<img src="gambar/banner.png" width="100%">
+# YouPocket
 
-**Nonton YouTube dari "PSP" di HP Android-mu!**
+**Nonton YouTube dari aplikasi homebrew PSP, di PPSSPP pada HP Android.**
 
-![Android](https://img.shields.io/badge/platform-Android-3DDC84)
-![PPSSPP](https://img.shields.io/badge/PPSSPP-2.0.1-blue)
-![Termux](https://img.shields.io/badge/server-Termux-black)
-
-Proyek hobi, tidak resmi, dan tidak berafiliasi dengan YouTube.
+<img src="docs/beranda.jpg" width="640" alt="Beranda YouPocket">
 
 </div>
 
-## 📸 Tampilan
-| Beranda | Cari Video |
-|:---:|:---:|
-| <img src="gambar/beranda.jpg"> | <img src="gambar/cari.jpg"> |
-| **Hasil Pencarian** | **Favorit** |
-| <img src="gambar/hasil.jpg"> | <img src="gambar/favorit.jpg"> |
+> Proyek hobi. Tidak resmi dan tidak berafiliasi dengan YouTube maupun Sony.
 
-## ✨ Fitur
-- 🔍 Cari video, thumbnail bertambah saat digulir
-- ⏯️ Pause, maju/mundur 10/30/60 detik, video berikut/sebelumnya
-- ⭐ Favorit dan riwayat
-- 🔋 Mode Hemat
+## Fitur
 
-## 🚀 Pemasangan
-Butuh HP Android, internet, [PPSSPP](https://www.ppsspp.org), dan [Termux dari F-Droid](https://f-droid.org/packages/com.termux/).
+- Beranda berisi saran video, pencarian dengan thumbnail, dan riwayat pencarian
+- Pause, lompat detik, video sebelumnya/berikutnya, putar otomatis
+- Favorit, riwayat, dan lanjutkan tontonan
+- Lihat channel, unduh untuk offline, dan subtitle
+- 5 bahasa: English, Indonesia, Русский, Deutsch, 日本語
+- Warna tema, mode hemat, dan timer tidur
 
-1. Buka PPSSPP sekali, pilih folder Memory Stick di penyimpanan biasa (bukan `Android/data`).
+## Tampilan
+
+| Pencarian | Koleksi |
+|---|---|
+| <img src="docs/cari.jpg" alt="Pencarian"> | <img src="docs/koleksi.jpg" alt="Koleksi"> |
+| **Pemutar** | **Subtitle** |
+| <img src="docs/pemutar.jpg" alt="Pemutar"> | <img src="docs/subtitle.jpg" alt="Subtitle"> |
+| **Offline** | **Pengaturan** |
+| <img src="docs/offline.jpg" alt="Offline"> | <img src="docs/pengaturan.jpg" alt="Pengaturan"> |
+
+### Warna tema
+
+<img src="docs/tema.jpg" width="640" alt="Empat warna tema">
+
+## Kebutuhan
+
+- HP Android dan koneksi internet
+- [PPSSPP](https://www.ppsspp.org) (dites di versi 2.0.1)
+- [Termux](https://f-droid.org/packages/com.termux/) dari F-Droid
+
+## Pemasangan
+
+1. Buka PPSSPP sekali, lalu pilih folder Memory Stick di penyimpanan biasa (bukan `Android/data`).
 2. Di Termux:
+
 ```bash
 pkg update
 pkg install -y git
@@ -38,56 +52,61 @@ git clone https://github.com/DryCells-X/YouPocket
 cd YouPocket
 bash pasang.sh
 ```
-3. Di PPSSPP: **Settings > Networking > Enable networking/WLAN**.
 
-## ▶️ Cara Pakai
-1. Ketik `youpocket` di Termux, biarkan berjalan.
-2. Buka **YouPocket** di PPSSPP.
-3. Matikan server dengan `CTRL + C`.
+3. Di PPSSPP: **Settings > Networking**, centang **Enable networking/WLAN**.
 
-## 🕹️ Kontrol
-| Tombol | Daftar | Saat memutar |
-|:---:|---|---|
+## Cara pakai
+
+1. Di sesi Termux baru, ketik `youpocket` dan biarkan berjalan.
+2. Buka **YouPocket** dari daftar game PPSSPP.
+3. Matikan server dengan CTRL + C.
+
+### Server menyala otomatis (opsional)
+
+Pasang **Termux:Boot** dari F-Droid, buka sekali, setel baterai Termux ke "Tidak dibatasi", lalu buat
+`~/.termux/boot/youpocket`:
+
+```sh
+#!/data/data/com.termux/files/usr/bin/sh
+termux-wake-lock
+sleep 20
+python -u /storage/emulated/0/Psp/GAME/YouPocket/server.py > ~/youpocket.log 2>&1
+```
+
+Sesuaikan lokasinya, jalankan `chmod +x ~/.termux/boot/youpocket`, lalu restart HP.
+
+## Kontrol
+
+| Tombol | Di daftar video | Saat memutar |
+|---|---|---|
 | ✕ | Putar | Pause / play |
 | ○ | Kembali | Kembali |
 | □ | Favorit | Normal / Hemat |
-| △ | - | Tampilkan panel |
-| L / R | Lompat 5 | Video sebelum / berikut |
-| ◀ ▶ | - | Mundur / maju 10/30/60 detik |
+| △ | Lihat channel | Tampilkan panel |
+| SELECT | Unduh (hapus di Offline) | Subtitle ON / OFF |
+| L / R | Ganti tab (di Beranda) | Video sebelumnya / berikutnya |
+| D-pad kiri/kanan | Pilih | Mundur / maju |
+| START | Saran baru (di Beranda) | |
 
-**Keyboard:** ✕ ketik, □ hapus, △ spasi, START cari, ○ beranda.
+Video offline ada di **Koleksi > △**. Server tetap perlu berjalan, tetapi tidak perlu internet.
 
-## 🍪 Cookies
-Hanya jika diminta "confirm you're not a bot".
+## Masalah umum
 
-> ⚠️ **Pakai akun Google tumbal**, bukan akun utama, karena bisa diblokir.
-> `cookies.txt` sama dengan akses login. Jangan dibagikan atau di-upload!
-
-Ekspor cookies ke folder Download dengan nama `cookies.txt`, lalu:
-```bash
-pkg install nodejs
-pip install -U "yt-dlp[default]"
-cp ~/storage/downloads/cookies.txt ~/YouPocket/cookies.txt
-chmod 600 ~/YouPocket/cookies.txt
-mkdir -p ~/.config/yt-dlp
-echo "--js-runtimes node" >> ~/.config/yt-dlp/config
-echo "--cookies $HOME/YouPocket/cookies.txt" >> ~/.config/yt-dlp/config
-```
-
-## 🛠️ Masalah Umum
 | Masalah | Solusi |
 |---|---|
-| Gagal cari/putar | `pip install -U "yt-dlp[default]"` |
-| Diminta verifikasi bot | Ganti jaringan, atau pakai cookies |
-| Server tidak terhubung | Cek `youpocket` jalan dan WLAN aktif |
-| PSP asli | Belum dites. Server di PC, isi `server.txt` dengan IP PC |
+| Gagal cari atau putar | **Pengaturan > Update yt-dlp** |
+| "Sign in to confirm you're not a bot" | Ganti jaringan dan tunggu |
+| Server tidak bisa dihubungi | Pastikan `youpocket` berjalan dan WLAN PPSSPP aktif |
+| Subtitle tidak muncul | Tidak semua video punya subtitle |
+| Fitur baru tidak jalan | Perbarui `server.py` di folder game, lalu jalankan ulang |
 
-## ⚙️ Cara Kerja
-`psp/main.c` → `server/server.py` → yt-dlp mencari video → ffmpeg mengubahnya jadi JPEG + audio PCM.
+## Cara kerja
 
-## 🔨 Build Sendiri
-Lewat GitHub Actions (tab **Actions**), atau `make -C psp` dengan PSPSDK.
+`psp/main.c` mengirim perintah ke `server/server.py`. Server mengambil video dengan yt-dlp,
+lalu ffmpeg mengubahnya menjadi JPEG dan audio PCM untuk PSP. PSP asli belum dites.
 
-## Beranda
-Berisi saran video dari pencarian dan riwayatmu.
-Segitiga: cari, Kotak: favorit, SELECT: menu, START: segarkan.
+## Build sendiri
+
+Lewat tab **Actions** di GitHub, atau `make -C psp` dengan PSPSDK.
+
+**Jangan pernah mengunggah `cookies.txt`.** Kalau memakai cookies, gunakan akun cadangan.
