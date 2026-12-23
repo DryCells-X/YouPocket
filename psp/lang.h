@@ -103,6 +103,13 @@ X(R_CK_BAD, "cookies.txt has no YouTube login", "cookies.txt tidak berisi login"
 X(R_CK_IMPORTED, "Done. Delete cookies.txt in Download.", "Berhasil. Hapus cookies.txt di Download.", "Готово. Удалите cookies.txt из Download.", "Fertig. cookies.txt in Download löschen.", "完了。Downloadのcookies.txtを削除") \
 X(R_CK_MISSING, "cookies.txt not in Download folder", "cookies.txt tidak ada di Download", "Нет cookies.txt в Download", "cookies.txt fehlt in Download", "Downloadにcookies.txtがありません") \
 X(R_CK_DELETED, "Cookies deleted", "Cookies sudah dihapus", "Cookies удалены", "Cookies gelöscht", "Cookieを削除しました") \
+X(DOWNLOAD, "Download", "Unduh", "Скачать", "Laden", "保存") \
+X(DL_START, "Downloading. Keep the server running.", "Mengunduh. Biarkan server tetap berjalan.", "Загрузка. Не выключайте сервер.", "Lädt herunter. Server laufen lassen.", "ダウンロード中。サーバーは起動したまま") \
+X(DL_REMOVED, "Download deleted", "Unduhan dihapus", "Загрузка удалена", "Download gelöscht", "ダウンロードを削除しました") \
+X(DL_BUSY, "Still downloading", "Masih diunduh", "Ещё загружается", "Lädt noch herunter", "まだダウンロード中です") \
+X(FAILED, "Failed", "Gagal", "Ошибка", "Fehlgeschlagen", "失敗しました") \
+X(OFFLINE, "Offline", "Offline", "Офлайн", "Offline", "オフライン") \
+X(CHANNEL, "Channel", "Channel", "Канал", "Kanal", "チャンネル") \
 X(R_NO_REPLY, "No reply from server", "Tidak ada balasan dari server", "Сервер не отвечает", "Keine Antwort vom Server", "サーバーから応答なし")
 
 #define X_ID(id, en, in, ru, de, ja) T_##id,

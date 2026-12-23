@@ -23,7 +23,7 @@ PSP_MODULE_INFO("YouPocket", 0, 1, 4);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
-#define VERSI     "1.7.5"
+#define VERSI     "1.7.6"
 #define SAMPLES   2944
 #define AUDIO_LEN (SAMPLES * 4)
 #define MAX_JPEG  (256 * 1024)
@@ -412,9 +412,9 @@ static void overlay(int index, int frames, int paused) {
     pspDebugScreenEnableBackColor(0);
     rect(6, 6, 468, 22, CARD);
     text(14, 13, WHITE, name[index]);
-    rect(6, 200, 468, 66, CARD);
-    fill(16, 209, 448, 4, GREY);
-    if (total) fill(16, 209, 448 * (now < total ? now : total) / total, 4, ACC);
+    rect(6, 196, 468, 70, CARD);
+    fill(16, 204, 448, 4, GREY);
+    if (total) fill(16, 204, 448 * (now < total ? now : total) / total, 4, ACC);
     sprintf(t, "%d:%02d / %s", now / 60, now % 60, dur[index]);
     text(16, 221, WHITE, t);
     sprintf(t, "%d/%d", index + 1, count);
@@ -646,8 +646,7 @@ static void download(int index) {
     sprintf(cmd, "D %d\n", index);
     s = request(cmd);
     if (s >= 0) { got = 0; recv_wait(s, &r, 1); sceNetInetClose(s); }
-    message(r == 1 ? "Mengunduh. Biarkan server tetap berjalan." : r == 0 ? "Unduhan dihapus." :
-            r == 3 ? "Masih diunduh." : "Gagal.");
+    message(r == 1 ? _(DL_START) : r == 0 ? _(DL_REMOVED) : r == 3 ? _(DL_BUSY) : _(FAILED));
 }
 
 static void results(void) {
@@ -661,8 +660,8 @@ static void results(void) {
         int i_sel = sel - base;
         glide(6 + (i_sel % 2) * 236, top + (i_sel / 2) * step - 2);
         begin(home ? 0 : !strcmp(last, "@fav") ? _(FAVORITES) : !strcmp(last, "@his") ? _(HISTORY)
-                  : !strcmp(last, "@res") ? _(CONTINUE_W) : !strcmp(last, "@off") ? "Offline"
-                  : !strcmp(last, "@ch") ? "Channel" : last);
+                  : !strcmp(last, "@res") ? _(CONTINUE_W) : !strcmp(last, "@off") ? _(OFFLINE)
+                  : !strcmp(last, "@ch") ? _(CHANNEL) : last);
         rect(ax, ay, 232, 58, ACC);
         for (i = 0; i < n && base + i < count; i++) {
             int cx = 8 + (i % 2) * 236, cy = top + (i / 2) * step;
@@ -676,7 +675,7 @@ static void results(void) {
         if (home) pill(pill(x, "L/R", "Tab"), "START", _(NEW));
         else pill(x, "O", _(BACK));
         pill_y = 232;
-        pill(pill(8, "/\\", "Channel"), "SELECT", !strcmp(last, "@off") ? "Hapus" : "Unduh");
+        pill(pill(8, "/\\", _(CHANNEL)), "SELECT", !strcmp(last, "@off") ? _(DELETE) : _(DOWNLOAD));
         pill_y = 252;
         flip();
         k = input();
@@ -1006,7 +1005,7 @@ static void library(void) {
             }
             text(x + 73 - width(title[i]) / 2, y + 76, WHITE, title[i]);
         }
-        pill(pill(pill(pill(8, "X", _(SELECT_)), "L/R", "Tab"), "START", _(EXIT)), "/\\", "Offline");
+        pill(pill(pill(pill(8, "X", _(SELECT_)), "L/R", "Tab"), "START", _(EXIT)), "/\\", _(OFFLINE));
         flip();
         k = input();
         if (switch_tab(k)) return;
