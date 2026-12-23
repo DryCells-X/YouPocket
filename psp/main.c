@@ -15,12 +15,14 @@
 #include <string.h>
 #include <setjmp.h>
 #include <jpeglib.h>
+#include "lang.h"
+#include "font.h"
 
 PSP_MODULE_INFO("YouPocket", 0, 1, 4);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
-#define VERSI     "1.4.5"
+#define VERSI     "1.5.0"
 #define SAMPLES   2944
 #define AUDIO_LEN (SAMPLES * 4)
 #define MAX_JPEG  (256 * 1024)
@@ -134,7 +136,6 @@ static unsigned int key(void) {
 #define CARD  0xFF3A2826u
 static unsigned int ACC = 0xFFC8B400u;
 static const unsigned int tema_warna[4] = { 0xFFC8B400u, 0xFF5050E6u, 0xFF55AA44u, 0xFFCC6699u };
-static const char *tema_nama[4] = { "Biru", "Merah", "Hijau", "Ungu" };
 static int tema;
 #define MAX_ITEMS 300
 #define TW 64
@@ -152,8 +153,46 @@ static void rect(int x, int y, int w, int h, unsigned int c) {
         }
 }
 
+/* baca satu huruf UTF-8 */
+static unsigned int next_cp(const char **s) {
+    const unsigned char *p = (const unsigned char *)*s;
+    unsigned int cp = *p++;
+    int extra = cp >= 0xE0 ? 2 : cp >= 0xC0 ? 1 : 0;
+    if (extra) cp &= 0x3F >> extra;
+    while (extra-- && (*p & 0xC0) == 0x80) cp = (cp << 6) | (*p++ & 0x3F);
+    *s = (const char *)p;
+    return cp;
+}
+
+static int glyph(unsigned int cp) {
+    int i;
+    for (i = 0; i < (int)(sizeof(GLYPH) / sizeof(GLYPH[0])); i++)
+        if (GLYPH[i].cp == cp) return i;
+    return -1;
+}
+
+static int width(const char *s) {
+    int w = 0;
+    while (*s) {
+        unsigned int cp = next_cp(&s);
+        int g = cp < 128 ? -1 : glyph(cp);
+        w += g < 0 ? 7 : GLYPH[g].w;
+    }
+    return w;
+}
+
 static void text(int x, int y, unsigned int c, const char *s) {
-    for (; *s && x < 473; s++, x += 7) pspDebugScreenPutChar(x, y, c, *s);
+    while (*s && x < 468) {
+        unsigned int cp = next_cp(&s);
+        int g, i, j;
+        if (cp < 128) { pspDebugScreenPutChar(x, y, c, cp); x += 7; continue; }
+        g = glyph(cp);
+        if (g < 0) { x += 7; continue; }
+        for (j = 0; j < 14 && y - 3 + j < 272; j++)
+            for (i = 0; i < GLYPH[g].w; i++)
+                if (GLYPH[g].row[j] & (1 << i)) vram[back][(y - 3 + j) * 512 + x + i] = c;
+        x += GLYPH[g].w;
+    }
 }
 
 /* ikon tombol: 0 silang, 1 bulat, 2 kotak, 3 segitiga */
@@ -207,7 +246,7 @@ static void notice(const char *head, const char *body) {
 static void message(const char *m) {
     notice("Info", m);
     back ^= 1;
-    icon(210, 200, 1, "Kembali");
+    icon(210, 200, 1, _(BACK));
     back ^= 1;
     while (running && !(key() & PSP_CTRL_CIRCLE)) {}
 }
@@ -229,11 +268,11 @@ static int recv_wait(int s, void *buf, int len) {
         if (idle % 4 == 0) {
             begin("");
             rect(90, 96, 300, 76, CARD);
-            sprintf(info, "Memuat... %d detik", idle / 20);
+            sprintf(info, _(LOADING_N), idle / 20);
             text(106, 110, WHITE, info);
             fill(106, 130, 268, 4, GREY);
             fill(106 + (idle * 3) % 220, 130, 48, 4, ACC);
-            icon(200, 154, 1, "Batal");
+            icon(200, 154, 1, _(CANCEL));
             flip();
         }
         if (++idle > 20 * 90) return 0;
@@ -291,9 +330,12 @@ static void overlay(int index, int frames, int paused) {
     text(90, 241, GREY, t);
     sprintf(t, "%ds >", lompat);
     text(330, 241, GREY, t);
-    text(330, 221, GREY, hemat ? "[]:Hemat" : "[]:Normal");
-    text(16, 253, GREY, paused ? "X: Play" : "X: Pause");
-    text(394, 253, GREY, "O: Kembali");
+    sprintf(t, "[]:%s", hemat ? _(SAVER) : _(NORMAL));
+    text(320, 221, GREY, t);
+    sprintf(t, "X: %s", paused ? _(PLAY) : _(PAUSE));
+    text(16, 253, GREY, t);
+    sprintf(t, "O: %s", _(BACK));
+    text(380, 253, GREY, t);
 }
 
 /* hasil: nomor video berikutnya, atau -1 untuk kembali ke daftar */
@@ -303,10 +345,10 @@ static int play(int index) {
     int now, s, ab = 0, frames = 0, paused = 0, show = 45, next = -1, stopped = 0;
     unsigned int len = 0, shown = 0;
 
-    notice("Memuat video...", name[index]);
+    notice(_(LOADING), name[index]);
     sprintf(cmd, "P %d %d %d\n", index, start_at, hemat);
     s = request(cmd);
-    if (s < 0) { message("Server tidak bisa dihubungi."); return -1; }
+    if (s < 0) { message(_(NO_SERVER)); return -1; }
     sceCtrlPeekBufferPositive(&pad, 1);
     held = pad.Buttons;
     got = 0;
@@ -366,7 +408,7 @@ static int play(int index) {
         ab ^= 1;
     }
     sceNetInetClose(s);
-    if (!frames && !stopped && next < 0) message("Video gagal diputar. Cek log server.");
+    if (!frames && !stopped && next < 0) message(_(PLAY_FAILED));
     return next;
 }
 
@@ -404,7 +446,7 @@ static void fetch(void) {
     if (at_end || count >= MAX_ITEMS) return;
     sprintf(cmd, "S %d %s\n", count, last);
     s = request(cmd);
-    if (s < 0) { message("Server tidak bisa dihubungi."); return; }
+    if (s < 0) { message(_(NO_SERVER)); return; }
     got = 0;
     if (recv_wait(s, &n, 1)) {
         if (n == 0) at_end = 1;
@@ -428,7 +470,7 @@ static void favorite(int index) {
     sprintf(cmd, "F %d\n", index);
     s = request(cmd);
     if (s >= 0) { got = 0; recv_wait(s, &r, 1); sceNetInetClose(s); }
-    message(r == 1 ? "Disimpan ke Favorit." : r == 0 ? "Dihapus dari Favorit." : "Gagal menyimpan.");
+    message(r == 1 ? _(SAVED) : r == 0 ? _(REMOVED) : _(SAVE_FAIL));
 }
 
 static void ask(const char *action, char *out);
@@ -436,13 +478,13 @@ static int choose(const char *head, const char *what, const char *yes, const cha
 
 /* detik awal: posisi tersimpan jika dipilih lanjutkan, selain itu 0 */
 static int resume_at(int index) {
-    char cmd[24], reply[64], what[64];
+    char cmd[24], reply[128], what[64];
     int sec = 0;
     sprintf(cmd, "posisi %d", index);
     ask(cmd, reply);
     if (sscanf(reply, "%d", &sec) != 1 || sec <= 0) return 0;
-    sprintf(what, "Lanjutkan dari %d:%02d?", sec / 60, sec % 60);
-    return choose("Lanjutkan tontonan", what, "Lanjut", "Dari awal") ? sec : 0;
+    sprintf(what, _(RESUME_Q), sec / 60, sec % 60);
+    return choose(_(RESUME_HEAD), what, _(RESUME), _(RESTART)) ? sec : 0;
 }
 
 static void keyboard(void);
@@ -457,7 +499,7 @@ static void results(void) {
         first = sel - 2;
         if (first > count - 5) first = count - 5;
         if (first < 0) first = 0;
-        begin(beranda_mode ? "Beranda" : !strcmp(last, "@fav") ? "Favorit" : !strcmp(last, "@his") ? "Riwayat" : last);
+        begin(beranda_mode ? _(HOME) : !strcmp(last, "@fav") ? _(FAVORITES) : !strcmp(last, "@his") ? _(HISTORY) : last);
         sprintf(pos, "%d/%d%s", sel + 1, count, at_end || count >= MAX_ITEMS ? "" : "+");
         text(420, 11, GREY, pos);
         for (i = first; i < count && i < first + 5; i++) {
@@ -472,14 +514,14 @@ static void results(void) {
         fill(474, 34, 3, 208, CARD);
         fill(474, 34 + 188 * sel / (count > 1 ? count - 1 : 1), 3, 20, ACC);
         fill(0, 248, 480, 24, CARD);
-        icon(20, 260, 0, "Putar");
-        icon(100, 260, 2, "Favorit");
+        icon(20, 260, 0, _(PLAY));
+        icon(100, 260, 2, _(FAVORITE));
         if (beranda_mode) {
-            icon(200, 260, 3, "Cari");
-            text(270, 257, GREY, "SELECT:Menu START:Baru");
+            icon(200, 260, 3, _(FIND));
+            { char h[64]; sprintf(h, "SELECT:%s START:%s", _(MENU), _(NEW)); text(280, 257, GREY, h); }
         } else {
-            icon(200, 260, 1, "Kembali");
-            text(330, 257, GREY, "L/R: lompat");
+            icon(200, 260, 1, _(BACK));
+            { char h[48]; sprintf(h, "L/R: %s", _(JUMP)); text(330, 257, GREY, h); }
         }
         flip();
         k = key();
@@ -509,8 +551,8 @@ static void results(void) {
         if (k & PSP_CTRL_TRIANGLE) keyboard();
         if (k & PSP_CTRL_SELECT) main_menu();
         if (k & PSP_CTRL_START) {
-            char reply[64];
-            notice("Beranda", "Mencari saran baru...");
+            char reply[128];
+            notice(_(HOME), _(NEW_TIPS));
             ask("segar", reply);
             message(reply);
             count = 0;
@@ -525,7 +567,7 @@ static void search(void) {
     at_end = 0;
     fetch();
     if (count) results();
-    else message("Daftar kosong atau tidak ada hasil.");
+    else message(_(EMPTY));
 }
 
 static void menu(const char *head, const char **item, int n, int sel);
@@ -559,11 +601,11 @@ static int recent_searches(void) {
     char list[MAX_CARI][64];
     const char *item[MAX_CARI];
     int i, sel = 0, n = load_searches(list);
-    if (!n) { message("Belum ada riwayat pencarian."); return 0; }
+    if (!n) { message(_(NO_RECENT)); return 0; }
     for (i = 0; i < n; i++) item[i] = list[i];
     while (running) {
         unsigned int k;
-        menu("Pencarian terakhir", item, n, sel);
+        menu(_(RECENT), item, n, sel);
         flip();
         k = key();
         if (k & PSP_CTRL_UP) sel = (sel + n - 1) % n;
@@ -581,9 +623,9 @@ static void keyboard(void) {
         unsigned int k;
         int len = strlen(query);
         char c[2] = { 0, 0 };
-        begin("Cari video");
+        begin(_(SEARCH));
         rect(20, 38, 440, 26, CARD);
-        text(32, 47, len ? WHITE : GREY, len ? query : "Ketik judul...");
+        text(32, 47, len ? WHITE : GREY, len ? query : _(TYPE_TITLE));
         if (len) rect(32 + len * 7, 46, 2, 10, ACC);
         for (j = 0; j < 4; j++)
             for (i = 0; i < 10; i++) {
@@ -591,13 +633,13 @@ static void keyboard(void) {
                 c[0] = row[j][i];
                 text(38 + i * 44, 86 + j * 36, WHITE, c);
             }
-        icon(30, 240, 0, "Ketik");
-        icon(120, 240, 2, "Hapus");
-        icon(210, 240, 3, "Spasi");
-        icon(30, 260, 1, "Beranda");
-        text(130, 257, GREY, "SELECT: Riwayat cari");
+        icon(30, 240, 0, _(TYPE));
+        icon(120, 240, 2, _(DELETE));
+        icon(210, 240, 3, _(SPACE));
+        icon(30, 260, 1, _(HOME));
+        { char h[96]; sprintf(h, "SELECT: %s", _(SEARCH_HISTORY)); text(150, 257, GREY, h); }
         rect(358, 230, 102, 22, ACC);
-        text(374, 237, WHITE, "START Cari");
+        { char h[32]; sprintf(h, "START %s", _(FIND)); text(364, 237, WHITE, h); }
         flip();
         k = key();
         if (k & PSP_CTRL_LEFT) x = (x + 9) % 10;
@@ -615,35 +657,55 @@ static void keyboard(void) {
 
 static void save_settings(void) {
     FILE *f = fopen("setting.txt", "w");
-    if (f) { fprintf(f, "%d %d %d %d\n", hemat_awal, otomatis, lompat, tema); fclose(f); }
+    if (f) { fprintf(f, "%d %d %d %d %d\n", hemat_awal, otomatis, lompat, tema, lang); fclose(f); }
+}
+
+/* balasan server (bahasa Indonesia) -> bahasa terpilih */
+static void translate(char *out) {
+    static const struct { const char *start; int id; } map[] = {
+        { "Riwayat sudah", T_R_HIST }, { "Saran diperbarui", T_R_REFRESH },
+        { "Gagal memperbarui", T_R_REFRESH_FAIL }, { "Update terlalu", T_R_UPD_SLOW },
+        { "Update gagal", T_R_UPD_FAIL }, { "yt-dlp sudah", T_R_UPD_SAME },
+        { "Belum ada cookies", T_R_CK_NONE }, { "Cookies terpasang", T_R_CK_OK },
+        { "Cookies kedaluwarsa", T_R_CK_OLD }, { "cookies.txt tidak berisi", T_R_CK_BAD },
+        { "Berhasil. Hapus", T_R_CK_IMPORTED }, { "cookies.txt tidak ada", T_R_CK_MISSING },
+        { "Cookies di YouPocket", T_R_CK_DELETED } };
+    int i;
+    for (i = 0; i < (int)(sizeof(map) / sizeof(map[0])); i++)
+        if (!strncmp(out, map[i].start, strlen(map[i].start))) {
+            snprintf(out, 128, "%s", TR[map[i].id][lang]);
+            return;
+        }
+    if (strstr(out, "Restart youpocket")) snprintf(out, 128, "%s", _(R_UPD_DONE));
 }
 
 /* kirim perintah akun/versi, balasan teks 64 byte */
 static void ask(const char *action, char *out) {
     char cmd[24];
     int s;
-    strcpy(out, "Server tidak bisa dihubungi.");
+    strcpy(out, _(NO_SERVER));
     sprintf(cmd, "C %s\n", action);
     s = request(cmd);
     if (s < 0) return;
     got = 0;
-    if (!recv_wait(s, out, 64)) strcpy(out, "Tidak ada balasan dari server.");
+    if (!recv_wait(s, out, 64)) strcpy(out, _(R_NO_REPLY));
     out[63] = 0;
     sceNetInetClose(s);
+    translate(out);
 }
 
 static void menu(const char *head, const char **item, int n, int sel) {
     int i;
     begin(head);
     for (i = 0; i < n; i++) {
-        int y = 38 + i * 23;
-        if (i == sel) rect(17, y - 2, 446, 25, ACC);
-        rect(20, y, 440, 21, CARD);
-        text(34, y + 7, WHITE, item[i]);
+        int y = 38 + i * 21;
+        if (i == sel) rect(17, y - 2, 446, 23, ACC);
+        rect(20, y, 440, 19, CARD);
+        text(34, y + 6, WHITE, item[i]);
     }
     fill(0, 248, 480, 24, CARD);
-    icon(20, 260, 0, "Pilih");
-    icon(100, 260, 1, "Kembali");
+    icon(20, 260, 0, _(SELECT_));
+    icon(150, 260, 1, _(BACK));
 }
 
 static int choose(const char *head, const char *what, const char *yes, const char *no) {
@@ -660,22 +722,22 @@ static int choose(const char *head, const char *what, const char *yes, const cha
     return 0;
 }
 
-static int confirm(const char *what) { return choose("Yakin?", what, "Ya", "Batal"); }
+static int confirm(const char *what) { return choose(_(SURE), what, _(YES), _(CANCEL)); }
 
 static void akun(void) {
-    static const char *item[3] = { "Cek cookies", "Impor cookies dari Download", "Hapus cookies" };
+    const char *item[3] = { _(COOKIE_CHECK), _(COOKIE_IMPORT), _(COOKIE_DELETE) };
     static const char *action[3] = { "cek", "impor", "hapus" };
-    char reply[64];
+    char reply[128];
     int sel = 0;
     while (running) {
         unsigned int k;
-        menu("Akun", item, 3, sel);
-        text(20, 170, GREY, "Pakai akun tumbal, bukan akun utama.");
+        menu(_(ACCOUNT), item, 3, sel);
+        text(20, 170, GREY, _(BURNER));
         flip();
         k = key();
         if (k & PSP_CTRL_UP) sel = (sel + 2) % 3;
         if (k & PSP_CTRL_DOWN) sel = (sel + 1) % 3;
-        if ((k & PSP_CTRL_CROSS) && (sel != 2 || confirm("Hapus cookies dari YouPocket?"))) {
+        if ((k & PSP_CTRL_CROSS) && (sel != 2 || confirm(_(Q_COOKIE)))) {
             ask(action[sel], reply);
             message(reply);
         }
@@ -684,57 +746,70 @@ static void akun(void) {
 }
 
 static void about(void) {
-    char reply[64];
+    char reply[128];
     ask("versi", reply);
-    begin("Tentang");
-    text(30, 60, WHITE, "YouPocket versi " VERSI);
+    char ver[64];
+    begin(_(ABOUT));
+    sprintf(ver, "YouPocket %s " VERSI, _(VERSION));
+    text(30, 60, WHITE, ver);
     text(30, 82, GREY, reply);
     text(30, 114, GREY, "github.com/DryCells-X/YouPocket");
-    icon(30, 260, 1, "Kembali");
+    icon(30, 260, 1, _(BACK));
     flip();
     while (running && !(key() & PSP_CTRL_CIRCLE)) {}
 }
 
+static void send_lang(void) {
+    char cmd[16], reply[128];
+    sprintf(cmd, "bahasa %d", lang);
+    ask(cmd, reply);
+    if (!strcmp(last, "@home")) count = 0;
+}
+
 static void settings(void) {
-    char quality[48], autoplay[48], skip[48], timer[48], theme[48], reply[64];
-    const char *item[9] = { "Akun", quality, autoplay, skip, timer, theme,
-                            "Hapus riwayat",
-                            "Update yt-dlp",
-                            "Tentang (versi " VERSI ")" };
+    static const int colors[4] = { T_BLUE, T_RED, T_GREEN, T_PURPLE };
+    char language[96], quality[96], autoplay[96], skip[96], timer[96], theme[96], about_[96], reply[128];
+    const char *item[10];
     int sel = 0;
     while (running) {
         unsigned int k;
-        sprintf(quality, "Kualitas awal: %s", hemat_awal ? "Hemat" : "Normal");
-        sprintf(autoplay, "Putar otomatis: %s", otomatis ? "Nyala" : "Mati");
-        sprintf(skip, "Lompat maju/mundur: %d detik", lompat);
-        if (tidur) sprintf(timer, "Timer tidur: %d menit", tidur);
-        else strcpy(timer, "Timer tidur: Mati");
-        sprintf(theme, "Tema warna: %s", tema_nama[tema]);
-        menu("Pengaturan", item, 9, sel);
+        sprintf(language, "%s: %s", _(LANGUAGE), LANG_NAME[lang]);
+        sprintf(quality, "%s: %s", _(QUALITY), hemat_awal ? _(SAVER) : _(NORMAL));
+        sprintf(autoplay, "%s: %s", _(AUTOPLAY), otomatis ? _(ON) : _(OFF));
+        sprintf(skip, "%s: %d s", _(SKIP), lompat);
+        if (tidur) sprintf(timer, "%s: %d %s", _(SLEEP), tidur, _(MINUTES));
+        else sprintf(timer, "%s: %s", _(SLEEP), _(OFF));
+        sprintf(theme, "%s: %s", _(THEME), TR[colors[tema]][lang]);
+        sprintf(about_, "%s (%s " VERSI ")", _(ABOUT), _(VERSION));
+        item[0] = language; item[1] = _(ACCOUNT); item[2] = quality; item[3] = autoplay;
+        item[4] = skip; item[5] = timer; item[6] = theme; item[7] = _(CLEAR_HISTORY);
+        item[8] = _(UPDATE); item[9] = about_;
+        menu(_(SETTINGS), item, 10, sel);
         flip();
         k = key();
-        if (k & PSP_CTRL_UP) sel = (sel + 8) % 9;
-        if (k & PSP_CTRL_DOWN) sel = (sel + 1) % 9;
+        if (k & PSP_CTRL_UP) sel = (sel + 9) % 10;
+        if (k & PSP_CTRL_DOWN) sel = (sel + 1) % 10;
         if (k & PSP_CTRL_CROSS) {
-            if (sel == 0) akun();
-            else if (sel == 1) { hemat_awal = !hemat_awal; save_settings(); }
-            else if (sel == 2) { otomatis = !otomatis; save_settings(); }
-            else if (sel == 3) { lompat = lompat == 10 ? 30 : lompat == 30 ? 60 : 10; save_settings(); }
-            else if (sel == 4) {
+            if (sel == 0) { lang = (lang + 1) % LANG_COUNT; save_settings(); send_lang(); }
+            else if (sel == 1) akun();
+            else if (sel == 2) { hemat_awal = !hemat_awal; save_settings(); }
+            else if (sel == 3) { otomatis = !otomatis; save_settings(); }
+            else if (sel == 4) { lompat = lompat == 10 ? 30 : lompat == 30 ? 60 : 10; save_settings(); }
+            else if (sel == 5) {
                 tidur = tidur == 0 ? 15 : tidur == 15 ? 30 : tidur == 30 ? 60 : 0;
                 tidur_habis = tidur ? sceKernelGetSystemTimeWide() + (u64)tidur * 60 * 1000000 : 0;
             }
-            else if (sel == 5) { tema = (tema + 1) % 4; ACC = tema_warna[tema]; save_settings(); }
-            else if (sel == 6) {
-                if (confirm("Hapus semua riwayat?")) {
+            else if (sel == 6) { tema = (tema + 1) % 4; ACC = tema_warna[tema]; save_settings(); }
+            else if (sel == 7) {
+                if (confirm(_(Q_HISTORY))) {
                     ask("riwayat", reply);
                     remove("cari.txt");
                     if (!strcmp(last, "@his")) count = 0;
                     message(reply);
                 }
             }
-            else if (sel == 7) {
-                if (confirm("Update yt-dlp sekarang?")) { ask("update", reply); message(reply); }
+            else if (sel == 8) {
+                if (confirm(_(Q_UPDATE))) { ask("update", reply); message(reply); }
             }
             else about();
         }
@@ -743,14 +818,19 @@ static void settings(void) {
 }
 
 static void main_menu(void) {
-    static const char *title[8] = { "Cari video", "Pengaturan", "Favorit", "Riwayat", "Musik", "Gaming", "Lofi", "Keluar" };
-    static const char *find[8] = { 0, 0, "@fav", "@his", "lagu indonesia terbaru", "gaming indonesia", "lofi hip hop", 0 };
+    /* kata pencarian mengikuti bahasa */
+    static const char *music[LANG_COUNT] = { "new music hits", "lagu indonesia terbaru", "russian music hits", "deutsche musik neu", "japanese music new" };
+    static const char *games[LANG_COUNT] = { "gaming", "gaming indonesia", "russian gaming", "gaming deutsch", "japanese gaming" };
+    const char *title[8], *find[8] = { 0, 0, "@fav", "@his", 0, 0, "lofi hip hop", 0 };
     static const unsigned int col[8] = { 0xFFC8B400u, 0xFF33AAEEu, 0xFF5555EEu, 0xFF999944u, 0xFF7755EEu, 0xFF55BB55u, 0xFFCC7799u, 0xFF666666u };
     int sel = 0, i;
     while (running) {
         unsigned int k;
-        begin("Menu");
-        text(16, 38, WHITE, "Mau nonton apa?");
+        title[0] = _(SEARCH); title[1] = _(SETTINGS); title[2] = _(FAVORITES); title[3] = _(HISTORY);
+        title[4] = _(MUSIC); title[5] = _(GAMING); title[6] = _(LOFI); title[7] = _(EXIT);
+        find[4] = music[lang]; find[5] = games[lang];
+        begin(_(MENU));
+        text(16, 38, WHITE, _(WHAT));
         for (i = 0; i < 8; i++) {
             int x = 16 + (i % 2) * 228, y = 54 + (i / 2) * 48;
             if (i == sel) rect(x - 3, y - 3, 226, 48, WHITE);
@@ -760,8 +840,8 @@ static void main_menu(void) {
             text(x + 48, y + 18, WHITE, title[i]);
         }
         fill(0, 248, 480, 24, CARD);
-        icon(20, 260, 0, "Pilih");
-        icon(100, 260, 1, "Beranda");
+        icon(20, 260, 0, _(SELECT_));
+        icon(150, 260, 1, _(HOME));
         flip();
         k = key();
         if (k & PSP_CTRL_CIRCLE) return;
@@ -787,11 +867,11 @@ static void beranda(void) {
             fetch();
         }
         if (count) { results(); continue; }
-        notice("Beranda kosong", "Cek server dan internet.");
+        notice(_(HOME_EMPTY), _(CHECK_NET));
         back ^= 1;
-        icon(60, 200, 0, "Coba lagi");
-        icon(200, 200, 3, "Cari");
-        text(300, 197, GREY, "SELECT: Menu");
+        icon(60, 200, 0, _(RETRY));
+        icon(200, 200, 3, _(FIND));
+        { char h[48]; sprintf(h, "SELECT: %s", _(MENU)); text(300, 197, GREY, h); }
         back ^= 1;
         k = key();
         if (k & PSP_CTRL_TRIANGLE) keyboard();
@@ -807,7 +887,7 @@ static void splash(int step, const char *status) {
     text(208, 140, WHITE, "YouPocket");
     fill(120, 176, 240, 5, CARD);
     fill(120, 176, step > 100 ? 240 : step * 240 / 100, 5, ACC);
-    text(240 - (int)strlen(status) * 7 / 2, 194, GREY, status);
+    text(240 - width(status) / 2, 194, GREY, status);
     flip();
 }
 
@@ -820,7 +900,7 @@ static int net_start(void) {
     for (i = 0; i < 200 && running; i++) {
         sceNetApctlGetState(&state);
         if (state == PSP_NET_APCTL_STATE_GOT_IP) return 1;
-        splash(20 + i % 60, "Menyambungkan jaringan...");
+        splash(20 + i % 60, _(NET_WAIT));
         sceKernelDelayThread(50 * 1000);
     }
     return 0;
@@ -838,15 +918,17 @@ int main(void) {
     if (f) { fscanf(f, "%63s %d", ip, &port); fclose(f); }
 
     f = fopen("setting.txt", "r");
-    if (f) { if (fscanf(f, "%d %d %d %d", &hemat_awal, &otomatis, &lompat, &tema) < 2) { hemat_awal = 0; otomatis = 1; }
+    if (f) { if (fscanf(f, "%d %d %d %d %d", &hemat_awal, &otomatis, &lompat, &tema, &lang) < 2) { hemat_awal = 0; otomatis = 1; }
         if (lompat != 30 && lompat != 60) lompat = 10;
         if (tema < 0 || tema > 3) tema = 0;
+        if (lang < 0 || lang >= LANG_COUNT) lang = LANG_EN;
         ACC = tema_warna[tema]; fclose(f); }
 
     channel = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, SAMPLES, PSP_AUDIO_FORMAT_STEREO);
-    { int i; for (i = 0; i <= 20; i += 2) { splash(i, "Memulai..."); sceKernelDelayThread(40 * 1000); } }
-    if (!net_start()) message("Jaringan gagal. Aktifkan WLAN di PPSSPP.");
-    { int i; for (i = 80; i <= 100; i += 2) { splash(i, "Siap!"); sceKernelDelayThread(30 * 1000); } }
+    { int i; for (i = 0; i <= 20; i += 2) { splash(i, _(STARTING)); sceKernelDelayThread(40 * 1000); } }
+    if (!net_start()) message(_(NET_FAIL));
+    { int i; for (i = 80; i <= 100; i += 2) { splash(i, _(READY)); sceKernelDelayThread(30 * 1000); } }
+    send_lang();
     beranda();
     sceAudioChRelease(channel);
     sceKernelExitGame();

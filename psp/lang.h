@@ -1,0 +1,118 @@
+/* lang.h - teks YouPocket (simpan sebagai UTF-8) */
+#ifndef LANG_H
+#define LANG_H
+
+enum { LANG_EN, LANG_ID, LANG_RU, LANG_DE, LANG_JA, LANG_COUNT };
+
+/* ID, English, Indonesia, Русский, Deutsch, 日本語 */
+#define TEXTS(X) \
+X(LANGUAGE, "Language", "Bahasa", "Язык", "Sprache", "言語") \
+X(HOME, "Home", "Beranda", "Главная", "Startseite", "ホーム") \
+X(SEARCH, "Search video", "Cari video", "Поиск видео", "Video suchen", "動画を検索") \
+X(SETTINGS, "Settings", "Pengaturan", "Настройки", "Einstellungen", "設定") \
+X(FAVORITES, "Favorites", "Favorit", "Избранное", "Favoriten", "お気に入り") \
+X(HISTORY, "History", "Riwayat", "История", "Verlauf", "履歴") \
+X(MUSIC, "Music", "Musik", "Музыка", "Musik", "音楽") \
+X(GAMING, "Gaming", "Gaming", "Игры", "Gaming", "ゲーム") \
+X(LOFI, "Lofi", "Lofi", "Лоу-фай", "Lofi", "ローファイ") \
+X(EXIT, "Exit", "Keluar", "Выход", "Beenden", "終了") \
+X(PLAY, "Play", "Putar", "Смотреть", "Abspielen", "再生") \
+X(FAVORITE, "Favorite", "Favorit", "В избранное", "Merken", "お気に入り") \
+X(MENU, "Menu", "Menu", "Меню", "Menü", "メニュー") \
+X(REFRESH, "Refresh", "Saran baru", "Обновить", "Neu laden", "更新") \
+X(BACK, "Back", "Kembali", "Назад", "Zurück", "戻る") \
+X(TYPE, "Type", "Ketik", "Ввод", "Tippen", "入力") \
+X(DELETE, "Delete", "Hapus", "Стереть", "Löschen", "削除") \
+X(SPACE, "Space", "Spasi", "Пробел", "Leertaste", "空白") \
+X(SEARCHING, "Searching...", "Mencari...", "Поиск...", "Suche läuft...", "検索中...") \
+X(LOADING, "Loading video...", "Memuat video...", "Загрузка...", "Video lädt...", "読み込み中...") \
+X(NO_RESULTS, "No results", "Tidak ada hasil", "Ничего не найдено", "Keine Ergebnisse", "結果がありません") \
+X(NO_SERVER, "Cannot reach server", "Server tidak bisa dihubungi", "Сервер недоступен", "Server nicht erreichbar", "サーバーに接続できません") \
+X(PLAY_FAILED, "Video failed to play", "Video gagal diputar", "Ошибка воспроизведения", "Wiedergabe fehlgeschlagen", "再生できませんでした") \
+X(ACCOUNT, "Account", "Akun", "Аккаунт", "Konto", "アカウント") \
+X(COOKIE_CHECK, "Check cookies", "Cek cookies", "Проверить cookies", "Cookies prüfen", "Cookieを確認") \
+X(COOKIE_IMPORT, "Import cookies", "Impor cookies", "Импорт cookies", "Cookies importieren", "Cookieを読み込む") \
+X(COOKIE_DELETE, "Delete cookies", "Hapus cookies", "Удалить cookies", "Cookies löschen", "Cookieを削除") \
+X(RESUME, "Resume", "Lanjutkan", "Продолжить", "Fortsetzen", "続きから") \
+X(RESTART, "Start over", "Dari awal", "Сначала", "Von vorn", "最初から") \
+X(QUALITY, "Default quality", "Kualitas awal", "Качество", "Standardqualität", "初期画質") \
+X(NORMAL, "Normal", "Normal", "Обычное", "Normal", "標準") \
+X(SAVER, "Data saver", "Hemat", "Экономия", "Datensparen", "節約") \
+X(AUTOPLAY, "Autoplay", "Putar otomatis", "Автовоспроизведение", "Autoplay", "自動再生") \
+X(ON, "On", "Nyala", "Вкл", "An", "オン") \
+X(OFF, "Off", "Mati", "Выкл", "Aus", "オフ") \
+X(SKIP, "Skip step", "Lompat", "Перемотка", "Sprungweite", "スキップ間隔") \
+X(SLEEP, "Sleep timer", "Timer tidur", "Таймер сна", "Sleeptimer", "スリープタイマー") \
+X(MINUTES, "min", "menit", "мин", "Min.", "分") \
+X(THEME, "Theme color", "Tema warna", "Цвет темы", "Designfarbe", "テーマカラー") \
+X(BLUE, "Blue", "Biru", "Синий", "Blau", "青") \
+X(RED, "Red", "Merah", "Красный", "Rot", "赤") \
+X(GREEN, "Green", "Hijau", "Зелёный", "Grün", "緑") \
+X(PURPLE, "Purple", "Ungu", "Фиолетовый", "Lila", "紫") \
+X(SEARCH_HISTORY, "Search history", "Riwayat pencarian", "История поиска", "Suchverlauf", "検索履歴") \
+X(CLEAR_HISTORY, "Clear history", "Hapus riwayat", "Очистить историю", "Verlauf löschen", "履歴を消去") \
+X(UPDATE, "Update yt-dlp", "Update yt-dlp", "Обновить yt-dlp", "yt-dlp aktualisieren", "yt-dlpを更新") \
+X(ABOUT, "About", "Tentang", "О программе", "Über", "このアプリについて") \
+X(FIND, "Search", "Cari", "Найти", "Suchen", "検索") \
+X(NEW, "New", "Baru", "Новое", "Neu", "更新") \
+X(PAUSE, "Pause", "Pause", "Пауза", "Pause", "停止") \
+X(YES, "Yes", "Ya", "Да", "Ja", "はい") \
+X(CANCEL, "Cancel", "Batal", "Отмена", "Abbrechen", "中止") \
+X(SELECT_, "Select", "Pilih", "Выбрать", "Wählen", "決定") \
+X(JUMP, "jump", "lompat", "листать", "springen", "ページ") \
+X(TYPE_TITLE, "Type a title...", "Ketik judul...", "Введите название...", "Titel eingeben...", "タイトルを入力...") \
+X(RECENT, "Recent searches", "Pencarian terakhir", "Недавние запросы", "Letzte Suchen", "最近の検索") \
+X(NO_RECENT, "No search history yet", "Belum ada riwayat pencarian", "История поиска пуста", "Noch kein Suchverlauf", "検索履歴はありません") \
+X(WHAT, "What do you want to watch?", "Mau nonton apa?", "Что посмотрим?", "Was willst du sehen?", "何を見ますか？") \
+X(HOME_EMPTY, "Home is empty", "Beranda kosong", "Главная пуста", "Startseite ist leer", "ホームは空です") \
+X(CHECK_NET, "Check server and internet.", "Cek server dan internet.", "Проверьте сервер и сеть.", "Server und Internet prüfen.", "サーバーと回線を確認") \
+X(RETRY, "Retry", "Coba lagi", "Повторить", "Erneut", "再試行") \
+X(NEW_TIPS, "Finding new videos...", "Mencari saran baru...", "Ищем новые видео...", "Neue Videos werden gesucht...", "おすすめを更新中...") \
+X(LOADING_N, "Loading... %d s", "Memuat... %d detik", "Загрузка... %d с", "Lädt... %d s", "読み込み中... %d秒") \
+X(SAVED, "Saved to Favorites", "Disimpan ke Favorit", "Добавлено в избранное", "Zu Favoriten hinzugefügt", "お気に入りに追加しました") \
+X(REMOVED, "Removed from Favorites", "Dihapus dari Favorit", "Удалено из избранного", "Aus Favoriten entfernt", "お気に入りから削除しました") \
+X(SAVE_FAIL, "Could not save", "Gagal menyimpan", "Не удалось сохранить", "Speichern fehlgeschlagen", "保存できませんでした") \
+X(RESUME_HEAD, "Continue watching", "Lanjutkan tontonan", "Продолжить просмотр", "Weiterschauen", "続きを見る") \
+X(RESUME_Q, "Resume from %d:%02d?", "Lanjutkan dari %d:%02d?", "Продолжить с %d:%02d?", "Ab %d:%02d fortsetzen?", "%d:%02d から再生？") \
+X(SURE, "Are you sure?", "Yakin?", "Вы уверены?", "Sicher?", "よろしいですか？") \
+X(Q_COOKIE, "Remove cookies from YouPocket?", "Hapus cookies dari YouPocket?", "Удалить cookies из YouPocket?", "Cookies aus YouPocket löschen?", "Cookieを削除しますか？") \
+X(Q_HISTORY, "Clear all history?", "Hapus semua riwayat?", "Очистить всю историю?", "Gesamten Verlauf löschen?", "履歴をすべて消去しますか？") \
+X(Q_UPDATE, "Update yt-dlp now?", "Update yt-dlp sekarang?", "Обновить yt-dlp сейчас?", "yt-dlp jetzt aktualisieren?", "yt-dlpを更新しますか？") \
+X(BURNER, "Use a spare account, not your main one.", "Pakai akun tumbal, bukan akun utama.", "Используйте запасной аккаунт.", "Nutze ein Zweitkonto.", "サブアカウントを使ってください") \
+X(VERSION, "version", "versi", "версия", "Version", "バージョン") \
+X(NET_WAIT, "Connecting to network...", "Menyambungkan jaringan...", "Подключение к сети...", "Netzwerkverbindung...", "ネットワーク接続中...") \
+X(STARTING, "Starting...", "Memulai...", "Запуск...", "Startet...", "起動中...") \
+X(READY, "Ready!", "Siap!", "Готово!", "Bereit!", "準備完了！") \
+X(NET_FAIL, "Network failed. Enable WLAN in PPSSPP.", "Jaringan gagal. Aktifkan WLAN di PPSSPP.", "Нет сети. Включите WLAN в PPSSPP.", "Kein Netz. WLAN in PPSSPP aktivieren.", "PPSSPPでWLANを有効にしてください") \
+X(EMPTY, "Empty list or no results", "Daftar kosong atau tidak ada hasil", "Пусто или ничего не найдено", "Leer oder keine Ergebnisse", "結果がありません") \
+X(R_HIST, "History cleared", "Riwayat sudah dihapus", "История очищена", "Verlauf gelöscht", "履歴を消去しました") \
+X(R_REFRESH, "Suggestions updated", "Saran diperbarui", "Рекомендации обновлены", "Vorschläge aktualisiert", "おすすめを更新しました") \
+X(R_REFRESH_FAIL, "Could not update suggestions", "Gagal memperbarui saran", "Не удалось обновить", "Aktualisierung fehlgeschlagen", "更新できませんでした") \
+X(R_UPD_SLOW, "Update too slow. Use Termux.", "Update terlalu lama. Coba lewat Termux.", "Слишком долго. Используйте Termux.", "Zu langsam. Nutze Termux.", "時間切れ。Termuxで更新してください") \
+X(R_UPD_FAIL, "Update failed. Check internet.", "Update gagal. Cek internet.", "Ошибка обновления. Проверьте сеть.", "Update fehlgeschlagen.", "更新失敗。回線を確認") \
+X(R_UPD_SAME, "yt-dlp is up to date", "yt-dlp sudah terbaru", "yt-dlp уже новый", "yt-dlp ist aktuell", "yt-dlpは最新です") \
+X(R_UPD_DONE, "Updated. Restart youpocket.", "Terupdate. Restart youpocket.", "Обновлено. Перезапустите youpocket.", "Aktualisiert. youpocket neu starten.", "更新完了。youpocketを再起動") \
+X(R_CK_NONE, "No cookies yet", "Belum ada cookies", "Cookies нет", "Noch keine Cookies", "Cookieはありません") \
+X(R_CK_OK, "Cookies installed (not tested)", "Cookies terpasang (belum dites)", "Cookies установлены (не проверены)", "Cookies installiert (ungetestet)", "Cookie設定済み（未テスト）") \
+X(R_CK_OLD, "Cookies expired or not logged in", "Cookies kedaluwarsa / bukan login", "Cookies устарели или нет входа", "Cookies abgelaufen/ohne Login", "Cookieが期限切れか未ログイン") \
+X(R_CK_BAD, "cookies.txt has no YouTube login", "cookies.txt tidak berisi login", "В cookies.txt нет входа", "cookies.txt ohne YouTube-Login", "cookies.txtにログインがありません") \
+X(R_CK_IMPORTED, "Done. Delete cookies.txt in Download.", "Berhasil. Hapus cookies.txt di Download.", "Готово. Удалите cookies.txt из Download.", "Fertig. cookies.txt in Download löschen.", "完了。Downloadのcookies.txtを削除") \
+X(R_CK_MISSING, "cookies.txt not in Download folder", "cookies.txt tidak ada di Download", "Нет cookies.txt в Download", "cookies.txt fehlt in Download", "Downloadにcookies.txtがありません") \
+X(R_CK_DELETED, "Cookies deleted", "Cookies sudah dihapus", "Cookies удалены", "Cookies gelöscht", "Cookieを削除しました") \
+X(R_NO_REPLY, "No reply from server", "Tidak ada balasan dari server", "Сервер не отвечает", "Keine Antwort vom Server", "サーバーから応答なし")
+
+#define X_ID(id, en, in, ru, de, ja) T_##id,
+enum { TEXTS(X_ID) T_COUNT };
+#undef X_ID
+
+#define X_ROW(id, en, in, ru, de, ja) { en, in, ru, de, ja },
+static const char *const TR[T_COUNT][LANG_COUNT] = { TEXTS(X_ROW) };
+#undef X_ROW
+
+static const char *const LANG_NAME[LANG_COUNT] =
+    { "English", "Bahasa Indonesia", "Русский", "Deutsch", "日本語" };
+
+static int lang = LANG_EN;
+#define _(id) (TR[T_##id][lang])
+
+#endif

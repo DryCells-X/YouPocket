@@ -11,7 +11,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
-VERSI = "1.4.5"
+VERSI = "1.5.0"
 PORT = 8000
 PAGE = 5
 FPS = 15
@@ -133,11 +133,28 @@ def write_list(path, items):
         json.dump(items, f)
 
 
+# topik beranda per bahasa: 0 EN, 1 ID, 2 RU, 3 DE, 4 JA
+TOPIK_BAHASA = [["new music hits", "gaming", "lofi hip hop"],
+                TOPIK,
+                ["russian music hits", "russian gaming", "lofi hip hop"],
+                ["deutsche musik neu", "gaming deutsch", "lofi hip hop"],
+                ["japanese music new", "japanese gaming", "lofi hip hop"]]
+BAHASA = os.path.join(HERE, "bahasa.json")
+
+
+def set_language(n):
+    with lock:
+        if read_list(BAHASA) != [n]:
+            write_list(BAHASA, [n])
+            if os.path.isfile(SARAN):
+                os.remove(SARAN)
+
+
 def build_home():
     """Racik saran dari pencarian dan channel tontonan terakhir."""
     history = load("@his")
     channels = [e["channel"] for e in history if e.get("channel")]
-    seeds = list(dict.fromkeys(read_list(CARI)[:3] + channels[:2] + TOPIK))[:5]
+    seeds = list(dict.fromkeys(read_list(CARI)[:3] + channels[:2] + TOPIK_BAHASA[(read_list(BAHASA) or [0])[0]]))[:5]
 
     def find(term):
         try:
@@ -163,6 +180,11 @@ def build_home():
 
 def account(action):
     global query, entries
+    if action.startswith("bahasa "):
+        n = action[7:]
+        if n.isdigit() and int(n) < len(TOPIK_BAHASA):
+            set_language(int(n))
+        return "OK"
     if action == "riwayat":
         with lock:
             store("@his", [])
