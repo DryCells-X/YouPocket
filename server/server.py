@@ -10,6 +10,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
+VERSI = "1.3"
 PORT = 8000
 PAGE = 5
 FPS = 15
@@ -52,6 +53,59 @@ def favorite(e):
         added = len(rest) == len(old)
         store("@fav", [brief(e)] + rest if added else rest)
     return added
+
+
+def cookie_login(path):
+    """True jika file berisi cookie login YouTube yang belum kedaluwarsa."""
+    try:
+        with open(path, encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                p = line.strip().removeprefix("#HttpOnly_").split("\t")
+                if (len(p) == 7 and "youtube.com" in p[0]
+                        and p[5] in ("LOGIN_INFO", "SAPISID", "__Secure-3PSID")
+                        and p[4].isdigit()
+                        and (int(p[4]) == 0 or int(p[4]) > time.time())):
+                    return True
+    except OSError:
+        pass
+    return False
+
+
+def account(action):
+    if action == "cek":
+        if not os.path.isfile(COOKIES):
+            return "Belum ada cookies."
+        if cookie_login(COOKIES):
+            return "Cookies terpasang (belum dites ke YouTube)."
+        return "Cookies kedaluwarsa atau bukan akun login."
+    if action == "impor":
+        for folder in ("~/storage/downloads", "/storage/emulated/0/Download"):
+            src = os.path.join(os.path.expanduser(folder), "cookies.txt")
+            if not os.path.isfile(src):
+                continue
+            if not cookie_login(src):
+                return "cookies.txt tidak berisi login YouTube."
+            os.makedirs(os.path.dirname(COOKIES), exist_ok=True)
+            with open(src, "rb") as f:
+                data = f.read()
+            with open(COOKIES, "wb") as f:
+                f.write(data)
+            os.chmod(COOKIES, 0o600)
+            urls.clear()
+            return "Berhasil. Hapus cookies.txt di Download."
+        return "cookies.txt tidak ada di folder Download."
+    if action == "hapus":
+        if os.path.isfile(COOKIES):
+            os.remove(COOKIES)
+        urls.clear()
+        return "Cookies di YouPocket sudah dihapus."
+    if action == "versi":
+        try:
+            from yt_dlp.version import __version__ as v
+        except ImportError:
+            v = "?"
+        return f"Server {VERSI}, yt-dlp {v}"
+    return "Perintah tidak dikenal."
 
 
 def ydl(**extra):
@@ -171,7 +225,9 @@ def client(conn):
         try:
             line = conn.makefile("rb").readline().decode("ascii", "ignore").strip()
             cmd, _, arg = line.partition(" ")
-            if cmd == "S":
+            if cmd == "C":
+                conn.sendall(account(arg).encode()[:63].ljust(64, b"\0"))
+            elif cmd == "S":
                 start, _, text = arg.partition(" ")
                 print("Mencari:", text, "dari", start)
                 conn.sendall(page(int(start), text))

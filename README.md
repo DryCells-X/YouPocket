@@ -67,11 +67,11 @@ Ekspor cookies ke folder Download dengan nama `cookies.txt`, lalu:
 ```bash
 pkg install nodejs
 pip install -U "yt-dlp[default]"
-cp ~/storage/downloads/cookies.txt ~/cookies.txt
-chmod 600 ~/cookies.txt
+cp ~/storage/downloads/cookies.txt ~/YouPocket/cookies.txt
+chmod 600 ~/YouPocket/cookies.txt
 mkdir -p ~/.config/yt-dlp
 echo "--js-runtimes node" >> ~/.config/yt-dlp/config
-echo "--cookies $HOME/cookies.txt" >> ~/.config/yt-dlp/config
+echo "--cookies $HOME/YouPocket/cookies.txt" >> ~/.config/yt-dlp/config
 ```
 
 ## 🛠️ Masalah Umum

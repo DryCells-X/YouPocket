@@ -16,10 +16,11 @@
 #include <setjmp.h>
 #include <jpeglib.h>
 
-PSP_MODULE_INFO("YouPocket", 0, 1, 0);
+PSP_MODULE_INFO("YouPocket", 0, 1, 3);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
+#define VERSI     "1.3"
 #define SAMPLES   2944
 #define AUDIO_LEN (SAMPLES * 4)
 #define MAX_JPEG  (256 * 1024)
@@ -33,7 +34,7 @@ static int back = 1, port = 8000, channel;
 static char ip[64] = "127.0.0.1";
 static char query[64], last[64];
 static int count, at_end;
-static int start_at, hemat;
+static int start_at, hemat, hemat_awal, otomatis = 1;
 static unsigned int held = 0xFFFFFFFF;
 
 static int exit_cb(int a, int b, void *c) { running = 0; return 0; }
@@ -340,7 +341,7 @@ static int play(int index) {
             break;
         }
         if (len == 0) {                       /* video habis: lanjut otomatis */
-            if (frames) next = index + 1;
+            if (frames && otomatis) next = index + 1;
             break;
         }
         if (len > MAX_JPEG) break;
@@ -459,6 +460,7 @@ static void results(void) {
         if (k & PSP_CTRL_CROSS) {
             int n = sel;
             start_at = 0;
+            hemat = hemat_awal;
             while (n >= 0 && running) {
                 sel = n;
                 n = play(sel);
@@ -516,9 +518,112 @@ static void keyboard(void) {
     }
 }
 
+static void save_settings(void) {
+    FILE *f = fopen("setting.txt", "w");
+    if (f) { fprintf(f, "%d %d\n", hemat_awal, otomatis); fclose(f); }
+}
+
+/* kirim perintah akun/versi, balasan teks 64 byte */
+static void ask(const char *action, char *out) {
+    char cmd[24];
+    int s;
+    strcpy(out, "Server tidak bisa dihubungi.");
+    sprintf(cmd, "C %s\n", action);
+    s = request(cmd);
+    if (s < 0) return;
+    got = 0;
+    if (!recv_wait(s, out, 64)) strcpy(out, "Tidak ada balasan dari server.");
+    out[63] = 0;
+    sceNetInetClose(s);
+}
+
+static void menu(const char *head, const char **item, int n, int sel) {
+    int i;
+    begin(head);
+    for (i = 0; i < n; i++) {
+        int y = 44 + i * 38;
+        if (i == sel) rect(17, y - 3, 446, 36, ACC);
+        rect(20, y, 440, 30, CARD);
+        text(34, y + 11, WHITE, item[i]);
+    }
+    fill(0, 248, 480, 24, CARD);
+    icon(20, 260, 0, "Pilih");
+    icon(100, 260, 1, "Kembali");
+}
+
+static int confirm(const char *what) {
+    notice("Yakin?", what);
+    back ^= 1;
+    icon(150, 200, 0, "Ya");
+    icon(270, 200, 1, "Batal");
+    back ^= 1;
+    while (running) {
+        unsigned int k = key();
+        if (k & PSP_CTRL_CROSS) return 1;
+        if (k & PSP_CTRL_CIRCLE) return 0;
+    }
+    return 0;
+}
+
+static void akun(void) {
+    static const char *item[3] = { "Cek cookies", "Impor cookies dari Download", "Hapus cookies" };
+    static const char *action[3] = { "cek", "impor", "hapus" };
+    char reply[64];
+    int sel = 0;
+    while (running) {
+        unsigned int k;
+        menu("Akun", item, 3, sel);
+        text(20, 170, GREY, "Pakai akun tumbal, bukan akun utama.");
+        flip();
+        k = key();
+        if (k & PSP_CTRL_UP) sel = (sel + 2) % 3;
+        if (k & PSP_CTRL_DOWN) sel = (sel + 1) % 3;
+        if ((k & PSP_CTRL_CROSS) && (sel != 2 || confirm("Hapus cookies dari YouPocket?"))) {
+            ask(action[sel], reply);
+            message(reply);
+        }
+        if (k & PSP_CTRL_CIRCLE) return;
+    }
+}
+
+static void about(void) {
+    char reply[64];
+    ask("versi", reply);
+    begin("Tentang");
+    text(30, 60, WHITE, "YouPocket versi " VERSI);
+    text(30, 82, GREY, reply);
+    text(30, 114, GREY, "github.com/DryCells-X/YouPocket");
+    icon(30, 260, 1, "Kembali");
+    flip();
+    while (running && !(key() & PSP_CTRL_CIRCLE)) {}
+}
+
+static void settings(void) {
+    char quality[48], autoplay[48];
+    const char *item[4] = { "Akun", quality, autoplay, "Tentang (versi " VERSI ")" };
+    int sel = 0;
+    while (running) {
+        unsigned int k;
+        sprintf(quality, "Kualitas awal: %s", hemat_awal ? "Hemat" : "Normal");
+        sprintf(autoplay, "Putar otomatis: %s", otomatis ? "Nyala" : "Mati");
+        menu("Pengaturan", item, 4, sel);
+        flip();
+        k = key();
+        if (k & PSP_CTRL_UP) sel = (sel + 3) % 4;
+        if (k & PSP_CTRL_DOWN) sel = (sel + 1) % 4;
+        if (k & PSP_CTRL_CROSS) {
+            if (sel == 0) akun();
+            else if (sel == 1) { hemat_awal = !hemat_awal; save_settings(); }
+            else if (sel == 2) { otomatis = !otomatis; save_settings(); }
+            else about();
+        }
+        if (k & PSP_CTRL_CIRCLE) return;
+    }
+}
+
 static void home(void) {
-    static const char *title[8] = { "Cari video", "Hasil terakhir", "Favorit", "Riwayat", "Musik", "Gaming", "Lofi", "Keluar" };
-    static const char *find[8] = { 0, 0, "@fav", "@his", "lagu indonesia terbaru", "gaming indonesia", "lofi hip hop", 0 };
+    static const char *title[8] = { "Cari video", "Hasil terakhir", "Favorit", "Riwayat", "Musik", "Gaming", "Pengaturan", "Keluar" };
+    static const char *find[8] = { 0, 0, "@fav", "@his", "lagu indonesia terbaru", "gaming indonesia", 0, 0 };
     static const unsigned int col[8] = { 0xFFC8B400u, 0xFF33AAEEu, 0xFF5555EEu, 0xFF999944u, 0xFF7755EEu, 0xFF55BB55u, 0xFFCC7799u, 0xFF666666u };
     int sel = 0, i;
     while (running) {
@@ -545,6 +650,7 @@ static void home(void) {
             if (sel == 0) keyboard();
             else if (sel == 1) { if (count) results(); else message("Belum ada hasil. Cari dulu."); }
             else if (find[sel]) { strcpy(query, find[sel]); search(); query[0] = 0; }
+            else if (sel == 6) settings();
             else return;
         }
     }
@@ -587,6 +693,9 @@ int main(void) {
     pspDebugScreenInit();
     f = fopen("server.txt", "r");
     if (f) { fscanf(f, "%63s %d", ip, &port); fclose(f); }
+
+    f = fopen("setting.txt", "r");
+    if (f) { if (fscanf(f, "%d %d", &hemat_awal, &otomatis) != 2) { hemat_awal = 0; otomatis = 1; } fclose(f); }
 
     channel = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, SAMPLES, PSP_AUDIO_FORMAT_STEREO);
     { int i; for (i = 0; i <= 20; i += 2) { splash(i, "Memulai..."); sceKernelDelayThread(40 * 1000); } }
