@@ -58,3 +58,22 @@ mencari video, lalu ffmpeg mengubahnya menjadi JPEG dan audio PCM.
 Lewat GitHub Actions (tab Actions), atau `make -C psp` dengan PSPSDK.
 
 Jangan pernah mengunggah `cookies.txt` ke repo.
+
+## Cookies YouTube (jika diminta "confirm you're not a bot")
+
+PERINGATAN:
+- Pakai akun Google tumbal, JANGAN akun utama (bisa diblokir).
+- Pakai cookies milik sendiri.
+- cookies.txt = akses login. Jangan dibagikan atau di-upload.
+
+Cara pasang:
+1. Ekspor cookies akun tumbal ke folder Download, beri nama cookies.txt
+2. Jalankan:
+
+    pkg install nodejs
+    pip install -U "yt-dlp[default]"
+    cp ~/storage/downloads/cookies.txt ~/cookies.txt
+    chmod 600 ~/cookies.txt
+    mkdir -p ~/.config/yt-dlp
+    echo "--js-runtimes node" >> ~/.config/yt-dlp/config
+    echo "--cookies $HOME/cookies.txt" >> ~/.config/yt-dlp/config
