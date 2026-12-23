@@ -11,7 +11,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
-VERSI = "1.7.8"
+VERSI = "1.8.0"
 PORT = 8000
 PAGE = 6
 FPS = 15
@@ -507,6 +507,7 @@ def play(conn, e, start=0, low=False, sub=False, want="id"):
                 burn = f",subtitles={path}:fontsdir=/system/fonts:force_style='FontName=Roboto,FontSize=20'"
             else:
                 print("Video ini tidak punya subtitle")
+                conn.sendall(struct.pack("<I", 0xFFFFFFFF))   # beri tahu PSP
 
         def ffmpeg(*out):
             cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", *pre, "-i", url, *out, "pipe:1"]

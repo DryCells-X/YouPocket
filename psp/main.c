@@ -24,7 +24,7 @@ PSP_MODULE_INFO("YouPocket", 0, 1, 4);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
-#define VERSI     "1.7.8"
+#define VERSI     "1.8.0"
 #define SAMPLES   2944
 #define AUDIO_LEN (SAMPLES * 4)
 #define MAX_JPEG  (256 * 1024)
@@ -44,8 +44,10 @@ static int start_at, hemat, hemat_awal, otomatis = 1;
 static int lompat = 10, tidur;       /* detik, menit */
 static u64 tidur_habis;
 static unsigned int held = 0xFFFFFFFF;
+static short klik[3][512 * 2] __attribute__((aligned(64)));
+static void beep(unsigned int hit);
 static int tab, ax, ay, moving, click_ch;
-static short klik[512 * 2] __attribute__((aligned(64)));
+
 static void fill(int x, int y, int w, int h, unsigned int col);
 
 static int exit_cb(int a, int b, void *c) { running = 0; return 0; }
@@ -65,6 +67,8 @@ static unsigned int seek_len;          /* gambar terakhir, ditahan saat melompat
 static int seek_dir, seek_tick, seek_idx;
 
 static void volume_box(void);
+static void nosub_box(void);
+static int nosub_show;                  /* sisa frame peringatan subtitle */
 
 static void show_frame(unsigned char *data, int len, int index, int frames, int paused) {
     struct jpeg_decompress_struct d;
@@ -84,7 +88,18 @@ static void show_frame(unsigned char *data, int len, int index, int frames, int 
     if (d.output_width <= 480 && d.output_height <= 272) {
         int ox = (480 - d.output_width) / 2, oy = (272 - d.output_height) / 2;
         memset(vram[back], 0, 512 * 272 * 4);
-        while (d.output_scanline < d.output_height) {
+        if (d.output_width == 320 && d.output_height == 180) {
+            while (d.output_scanline < 180) {
+                int y = d.output_scanline, dy, x;
+                unsigned char *row = line;
+                jpeg_read_scanlines(&d, &row, 1);
+                for (dy = y * 3 / 2; dy < (y + 1) * 3 / 2; dy++)
+                    for (x = 0; x < 480; x++) {
+                        unsigned char *s = line + (x * 2 / 3) * 3;
+                        vram[back][(1 + dy) * 512 + x] = 0xFF000000u | (s[2] << 16) | (s[1] << 8) | s[0];
+                    }
+            }
+        } else         while (d.output_scanline < d.output_height) {
             unsigned int *dst = vram[back] + (oy + d.output_scanline) * 512 + ox;
             unsigned char *row = line, *s = line;
             unsigned int x;
@@ -96,6 +111,7 @@ static void show_frame(unsigned char *data, int len, int index, int frames, int 
         if (frames >= 0) overlay(index, frames, paused);
         else if (frames == -2) seek_anim();
         if (vol_show > 0) volume_box();
+        if (nosub_show > 0) nosub_box();
         sceDisplayWaitVblankStart();
         sceDisplaySetFrameBuf(vram[back], 512, PSP_DISPLAY_PIXEL_FORMAT_8888,
                               PSP_DISPLAY_SETBUF_IMMEDIATE);
@@ -140,7 +156,7 @@ static unsigned int key(void) {
         sceCtrlReadBufferPositive(&pad, 1);
         hit = pad.Buttons & ~held;
         held = pad.Buttons;
-        if (hit) { sceAudioOutputPanned(click_ch, 0x3000, 0x3000, klik); return hit; }
+        if (hit) { beep(hit); return hit; }
     }
     return 0;
 }
@@ -307,6 +323,7 @@ static unsigned int input(void) {
     sceCtrlPeekBufferPositive(&pad, 1);
     hit = pad.Buttons & ~held;
     held = pad.Buttons;
+    if (hit) beep(hit);
     return hit;
 }
 
@@ -379,6 +396,57 @@ static int wait_server(void) {
 static void fill(int x, int y, int w, int h, unsigned int col);
 
 /* terima tanpa memblokir, sambil menampilkan kemajuan */
+/* musik latar: satu lagu diulang, memudar saat memutar video */
+static volatile int music_sel = 1, music_hold;
+static const char *music_name[4] = { "OFF", "Refreshments", "Lofi Loop", "Night Lofi" };
+static int music_thread(SceSize args, void *argp) {
+    static short in[1024], out[2][4096] __attribute__((aligned(64)));
+    int ch = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, 2048, PSP_AUDIO_FORMAT_STEREO);
+    int open = 0, vol = 0, b = 0, i, n;
+    FILE *f = NULL;
+    while (running) {
+        int want = music_hold || !music_sel ? 0 : 0x5000;
+        if (music_sel != open) {
+            char file[16];
+            if (f) fclose(f);
+            open = music_sel; f = NULL;
+            if (open) { sprintf(file, "music%d.raw", open); f = fopen(file, "rb"); }
+        }
+        vol += want > vol ? 0x800 : want < vol ? -0x800 : 0;
+        if (!f || (!vol && !want)) { sceKernelDelayThread(50 * 1000); continue; }
+        n = fread(in, 2, 1024, f);
+        if (n < 1024) { fseek(f, 0, SEEK_SET); memset(in + n, 0, (1024 - n) * 2); }
+        for (i = 0; i < 1024; i++)
+            out[b][4 * i] = out[b][4 * i + 1] = out[b][4 * i + 2] = out[b][4 * i + 3] = in[i];
+        sceAudioOutputPannedBlocking(ch, vol, vol, out[b]);
+        b ^= 1;
+    }
+    return 0;
+}
+
+/* sfx: geser, pilih (nada naik), kembali (nada turun) */
+static void beep(unsigned int hit) {
+    int t = hit & PSP_CTRL_CROSS ? 1 : hit & PSP_CTRL_CIRCLE ? 2 : 0;
+    sceAudioOutputPanned(click_ch, 0x3000, 0x3000, klik[t]);
+}
+
+static void spinner(int cx, int cy, int t) {
+    static const signed char r[8][2] = { {0,-16}, {11,-11}, {16,0}, {11,11}, {0,16}, {-11,11}, {-16,0}, {-11,-11} };
+    int i;
+    for (i = 0; i < 8; i++) {
+        int lit = (t - i) & 7;
+        rect(cx - 3 + r[i][0], cy - 3 + r[i][1], 7, 7, lit == 0 ? WHITE : lit < 3 ? ACC : CARD);
+    }
+}
+static int art_n = -1;                  /* thumbnail di layar muat */
+static void big_art(int x, int y, int w, int h);
+static void load_screen(int t) {
+    begin("");
+    if (art_n >= 0) big_art(144, 50, 192, 108);
+    spinner(240, 196, t);
+    flip();
+}
+
 static int recv_wait(int s, void *buf, int len) {
     char *p = buf, info[64];
     int idle = 0;
@@ -391,16 +459,7 @@ static int recv_wait(int s, void *buf, int len) {
         if (pad.Buttons & PSP_CTRL_CIRCLE) return 0;
         if (seek_len) {
             if (idle % 2 == 0) { seek_tick = idle; show_frame(jpg, seek_len, seek_idx, -2, 0); }
-        } else if (idle % 4 == 0) {
-            begin("");
-            rect(90, 96, 300, 76, CARD);
-            sprintf(info, _(LOADING_N), idle / 20);
-            text(106, 110, WHITE, info);
-            fill(106, 130, 268, 4, GREY);
-            fill(106 + (idle * 3) % 220, 130, 48, 4, ACC);
-            icon(200, 154, 1, _(CANCEL));
-            flip();
-        }
+        } else load_screen(idle);
         if (++idle > 20 * 90) return 0;
         sceKernelDelayThread(50 * 1000);
     }
@@ -421,6 +480,15 @@ static void arrow(int x, int y, int dir, unsigned int col) {
         int w = (j < 9 ? j : 16 - j) + 2;
         fill(dir > 0 ? x : x + 10 - w, y + j, w, 1, col);
     }
+}
+
+static void nosub_box(void) {
+    const char *s = _(NO_SUB);
+    int w = width(s) + 24;
+    pspDebugScreenSetBase((u32 *)vram[back]);
+    pspDebugScreenEnableBackColor(0);
+    rect(240 - w / 2, 14, w, 24, CARD);
+    text(252 - w / 2, 22, WHITE, s);
 }
 
 static void volume_box(void) {
@@ -502,7 +570,8 @@ static int play(int index) {
     unsigned int len = 0, shown = 0;
 
     seek_idx = index;
-    if (!seek_len) notice(_(LOADING), name[index]);
+    music_hold = 1;
+    if (!seek_len) { art_n = index; load_screen(0); }
     sprintf(cmd, "P %d %d %d\n", index, start_at, hemat | subtitle * 2 | sub_en * 4);
     s = request(cmd);
     if (s < 0) {                      /* daftar di server hilang, muat ulang */
@@ -540,7 +609,9 @@ static int play(int index) {
             if (paused) show_frame(jpg, shown, index, frames, 1);
         }
         if (hit & PSP_CTRL_SELECT) {
-            subtitle = !subtitle;
+            if (!subtitle) { subtitle = 1; sub_en = 0; }
+            else if (!sub_en) sub_en = 1;
+            else subtitle = 0;
             start_at = seconds(dur[index]) ? now : 0;
             seek_dir = 0; seek_sub = 1;
             if (shown) seek_len = shown;
@@ -577,6 +648,7 @@ static int play(int index) {
             if (frames && (otomatis || !strcmp(last, "@q"))) next = index + 1;
             break;
         }
+        if (len == 0xFFFFFFFFu) { nosub_show = 75; continue; }   /* tanpa subtitle */
         if (len > MAX_JPEG) break;
         if (!recv_all(s, jpg, len) || !recv_all(s, audio[ab], AUDIO_LEN)) break;
         shown = len;
@@ -585,12 +657,14 @@ static int play(int index) {
         show_frame(jpg, len, index, show ? frames : -1, 0);
         if (show) show--;
         if (vol_show) vol_show--;
+        if (nosub_show) nosub_show--;
         sceAudioOutputPannedBlocking(channel, PSP_AUDIO_VOLUME_MAX / 10 * volume,
                                      PSP_AUDIO_VOLUME_MAX / 10 * volume, audio[ab]);
         ab ^= 1;
     }
     sceNetInetClose(s);
     vol_show = 0;
+    nosub_show = 0;
     save_settings();
     if (next != index) seek_len = 0;
     if (frames && seconds(dur[index])) {
@@ -627,6 +701,7 @@ static void draw_thumb(unsigned int *dst, unsigned char *data, int len) {
 
 /* ambil satu halaman hasil, mulai dari nomor count */
 static void fetch(void) {
+    art_n = -1;
     char cmd[96];
     unsigned char n = 0;
     unsigned int len;
@@ -678,7 +753,19 @@ static int resume_at(int index) {
     ask(cmd, reply);
     if (sscanf(reply, "%d", &sec) != 1 || sec <= 0) return 0;
     sprintf(what, _(RESUME_Q), sec / 60, sec % 60);
-    return choose(_(RESUME_HEAD), what, _(RESUME), _(RESTART)) ? sec : 0;
+    notice(_(RESUME_HEAD), what);
+    back ^= 1;
+    icon(80, 200, 0, _(RESUME));
+    icon(200, 200, 2, _(RESTART));
+    icon(350, 200, 1, _(CANCEL));
+    back ^= 1;
+    while (running) {
+        unsigned int k = key();
+        if (k & PSP_CTRL_CROSS) return sec;
+        if (k & PSP_CTRL_SQUARE) return 0;
+        if (k & PSP_CTRL_CIRCLE) return -1;
+    }
+    return -1;
 }
 
 static void keyboard(void);
@@ -744,16 +831,68 @@ static int long_press(void) {
     return 1;
 }
 
+static void big_art(int x, int y, int w, int h) { picture(x, y, w, h, art_n); }
+#define PEND_MAX (192 * 1024)
+static unsigned char pend_buf[PEND_MAX];
+static int pend = -1, pend_len;
+
+static void pend_cancel(void) {
+    if (pend >= 0) sceNetInetClose(pend);
+    pend = -1;
+}
+
+static void pend_start(void) {
+    char cmd[96];
+    if (pend >= 0 || at_end || count >= MAX_ITEMS) return;
+    sprintf(cmd, "S %d %s\n", count, last);
+    pend = request(cmd);
+    pend_len = 0;
+}
+
+/* baca yang sudah datang; setelah server menutup sambungan, urai */
+static void pend_poll(void) {
+    unsigned char *p = pend_buf + 1, *end;
+    unsigned int len;
+    int i, n, room;
+    if (pend < 0) return;
+    while ((room = PEND_MAX - pend_len) > 0) {
+        n = (int)sceNetInetRecv(pend, pend_buf + pend_len, room, 0x80);
+        if (n == 0) break;
+        if (n < 0 || n > room) return;
+        pend_len += n;
+    }
+    pend_cancel();
+    if (!pend_len) return;
+    if (!pend_buf[0]) at_end = 1;
+    end = pend_buf + pend_len;
+    for (i = 0; i < pend_buf[0] && count < MAX_ITEMS && p + 173 <= end; i++) {
+        memcpy(name[count], p, 160);
+        memcpy(dur[count], p + 160, 8);
+        prog[count] = p[168];
+        memcpy(&len, p + 169, 4);
+        p += 173;
+        if (len > MAX_JPEG || len > (unsigned int)(end - p)) break;
+        memset(thumb[count], 0, sizeof(thumb[0]));
+        if (len) draw_thumb(thumb[count], p, len);
+        p += len;
+        count++;
+    }
+}
+
 static void results(void) {
     int sel = 0, i, x;
     int home = !strcmp(last, "@home");
     ax = ay = 40;
     while (running && count) {
         unsigned int k;
-        int base = sel / 6 * 6;
+        int base, tick = sceKernelGetSystemTimeWide() / 80000;
+        pend_poll();
+        if (sel >= count && pend < 0) sel = count - 1;
+        base = sel / 6 * 6;
         int n = 6, top = 36, step = 70;
         int i_sel = sel - base;
         glide(6 + (i_sel % 2) * 236, top + (i_sel / 2) * step - 2);
+        if (pend >= 0) moving = 1;
         begin(home ? 0 : !strcmp(last, "@fav") ? _(FAVORITES) : !strcmp(last, "@his") ? _(HISTORY)
                   : !strcmp(last, "@res") ? _(CONTINUE_W) : !strcmp(last, "@off") ? _(OFFLINE)
                   : !strcmp(last, "@ch") ? _(CHANNEL) : !strcmp(last, "@q") ? _(QUEUE) : last);
@@ -765,6 +904,14 @@ static void results(void) {
             wrap(cx + 94, cy + 7, 130, 2, WHITE, name[base + i]);
             text(cx + 94, cy + 40, GREY, dur[base + i]);
         }
+        for (i = count > base ? count - base : 0; pend >= 0 && i < n; i++) {
+            int cx = 8 + (i % 2) * 236, cy = top + (i / 2) * step, h = (tick * 4) % 48;
+            rect(cx, cy, 228, 54, CARD);
+            fill(cx + 3, cy + 3, 85, 48, 0xFF2A1C1Cu);
+            fill(cx + 3, cy + 51 - h, 85, h, GREY);
+            fill(cx + 94, cy + 12, 120, 6, GREY);
+            fill(cx + 94, cy + 28, 80, 6, GREY);
+        }
         x = pill(8, "X", _(PLAY));
         x = pill(x, "[]", _(FAVORITE));
         if (home) pill(pill(x, "L/R", "Tab"), "START", _(NEW));
@@ -775,7 +922,9 @@ static void results(void) {
         pill_y = 252;
         flip();
         k = input();
-        if (switch_tab(k)) return;
+        if (switch_tab(k)) break;
+        if (sel >= count) k &= PSP_CTRL_UP | PSP_CTRL_DOWN | PSP_CTRL_LEFT | PSP_CTRL_RIGHT | PSP_CTRL_CIRCLE;
+        if (k & (PSP_CTRL_CROSS | PSP_CTRL_SQUARE | PSP_CTRL_TRIANGLE | PSP_CTRL_SELECT)) pend_cancel();
         if (k & PSP_CTRL_SELECT) {
             download(sel);
             if (!strcmp(last, "@off")) { count = at_end = 0; fetch(); sel = 0; continue; }
@@ -794,8 +943,8 @@ static void results(void) {
         if (k & PSP_CTRL_UP) sel = sel - 2 > 0 ? sel - 2 : 0;
         if (k & (PSP_CTRL_DOWN | PSP_CTRL_RIGHT)) {
             sel += (k & PSP_CTRL_RIGHT) ? 1 : 2;
-            if (sel >= count - 1) fetch();
-            if (sel >= count) sel = count - 1;
+            if (sel >= count - 1) pend_start();
+            if (sel >= count + (pend >= 0 ? 6 : 0)) sel = count + (pend >= 0 ? 6 : 0) - 1;
         }
         if (k & PSP_CTRL_SQUARE) favorite(sel);
         if ((k & PSP_CTRL_CROSS) && long_press()) {
@@ -806,6 +955,18 @@ static void results(void) {
         if (k & PSP_CTRL_CROSS) {
             int v = sel;
             start_at = resume_at(sel);
+            if (start_at < 0) continue;
+            {
+                int f, x0 = 11 + (i_sel % 2) * 236, y0 = top + (i_sel / 2) * step + 3;
+                music_hold = 1;
+                art_n = sel;
+                for (f = 1; f <= 12 && running; f++) {
+                    begin("");
+                    big_art(x0 + (144 - x0) * f / 12, y0 + (50 - y0) * f / 12, 85 + 107 * f / 12, 48 + 60 * f / 12);
+                    flip();
+                    sceKernelDelayThread(16 * 1000);
+                }
+            }
             hemat = hemat_awal;
             while (v >= 0 && running) {
                 sel = v;
@@ -813,6 +974,7 @@ static void results(void) {
                 if (v != sel) start_at = 0;
                 if (v >= count) { fetch(); if (v >= count) v = -1; }
             }
+            music_hold = 0;
         }
         if (home && (k & PSP_CTRL_START)) {
             char reply[128];
@@ -820,8 +982,9 @@ static void results(void) {
             ask("segar", reply);
             count = 0;
         }
-        if (!home && (k & PSP_CTRL_CIRCLE)) return;
+        if (!home && (k & PSP_CTRL_CIRCLE)) break;
     }
+    pend_cancel();
 }
 
 static void search(void) {
@@ -1046,7 +1209,7 @@ static void settings(void) {
         if (tidur) sprintf(timer, "%s: %d %s", _(SLEEP), tidur, _(MINUTES));
         else sprintf(timer, "%s: %s", _(SLEEP), _(OFF));
         sprintf(theme, "%s: %s", _(THEME), TR[colors[tema]][lang]);
-        sprintf(sublang, "%s: %s", _(SUB_LANG), sub_en ? "English" : "Indonesia");
+        sprintf(sublang, "%s: %s", _(MUSIC), music_name[music_sel]);
         sprintf(about_, "%s (%s " VERSI ")", _(ABOUT), _(VERSION));
         item[0] = language; item[1] = _(ACCOUNT); item[2] = quality; item[3] = autoplay;
         item[4] = skip; item[5] = timer; item[6] = theme; item[7] = _(CLEAR_HISTORY);
@@ -1079,7 +1242,11 @@ static void settings(void) {
             else if (sel == 8) {
                 if (confirm(_(Q_UPDATE))) { ask("update", reply); message(reply); }
             }
-            else if (sel == 9) { sub_en = !sub_en; save_settings(); }
+            else if (sel == 9) {
+                FILE *m = fopen("music.txt", "w");
+                music_sel = (music_sel + 1) % 4;
+                if (m) { fprintf(m, "%d", music_sel); fclose(m); }
+            }
             else about();
         }
         if (k & PSP_CTRL_CIRCLE) { tab = 0; return; }
@@ -1194,7 +1361,14 @@ int main(void) {
 
     channel = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, SAMPLES, PSP_AUDIO_FORMAT_STEREO);
     click_ch = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, 512, PSP_AUDIO_FORMAT_STEREO);
-    { int i; for (i = 0; i < 160; i++) klik[2 * i] = klik[2 * i + 1] = ((i / 12) & 1 ? 1 : -1) * (6000 - i * 37); }
+    { int i, t; for (t = 0; t < 3; t++) for (i = 0; i < 400; i++) {
+        int period = t == 0 ? 24 : t == 1 ? 40 - i / 16 : 24 + i / 10;
+        klik[t][2 * i] = klik[t][2 * i + 1] = ((i / (period / 2)) & 1 ? 1 : -1) * (t ? 5000 - i * 12 : i < 160 ? 5000 - i * 30 : 0);
+    } }
+    { FILE *m = fopen("music.txt", "r"); int v = 1; if (m) { if (fscanf(m, "%d", &v) != 1) v = 1; fclose(m); }
+      music_sel = v >= 0 && v < 4 ? v : 1;
+      v = sceKernelCreateThread("music", music_thread, 0x12, 0x4000, PSP_THREAD_ATTR_USER, NULL);
+      if (v >= 0) sceKernelStartThread(v, 0, NULL); }
     { int i; for (i = 0; i <= 20; i += 2) { splash(i, _(STARTING)); sceKernelDelayThread(40 * 1000); } }
     if (!net_start()) message(_(NET_FAIL));
     { int i; for (i = 80; i <= 100; i += 2) { splash(i, _(READY)); sceKernelDelayThread(30 * 1000); } }

@@ -115,6 +115,7 @@ X(Q_ADD, "Added to queue", "Masuk antrean", "Добавлено в очеред�
 X(Q_DEL, "Removed from queue", "Dihapus dari antrean", "Удалено из очереди", "Aus Playlist entfernt", "キューから削除しました") \
 X(HOLD_X, "Hold X: Queue", "Tahan X: Antrean", "Держать X: очередь", "X halten: Playlist", "X長押し:キュー") \
 X(SUB_LANG, "Subtitle language", "Bahasa subtitle", "Язык субтитров", "Untertitelsprache", "字幕の言語") \
+X(NO_SUB, "No subtitles for this video", "Video ini tidak punya subtitle", "У этого видео нет субтитров", "Keine Untertitel verfügbar", "この動画には字幕がありません") \
 X(VOLUME, "Volume", "Volume", "Громкость", "Lautstärke", "音量") \
 X(TYPE_CMD, "Type youpocket in Termux.", "Ketik youpocket di Termux.", "Введите youpocket в Termux.", "youpocket in Termux eingeben.", "Termuxでyoupocketと入力") \
 X(AUTO_CONN, "Connecting automatically...", "Menyambung otomatis...", "Подключение...", "Verbinde automatisch...", "自動で接続中...") \
