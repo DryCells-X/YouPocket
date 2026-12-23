@@ -1,8 +1,17 @@
 <div align="center">
 
-# YouPocket
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.png">
+  <img src="docs/logo-light.png" width="360" alt="YouPocket on PSP logo">
+</picture>
 
 **Watch YouTube from a PSP homebrew app, running in PPSSPP on an Android phone.**
+
+[![Latest release](https://img.shields.io/github/v/release/DryCells-X/YouPocket)](https://github.com/DryCells-X/YouPocket/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/DryCells-X/YouPocket/total)](https://github.com/DryCells-X/YouPocket/releases)
+[![Build](https://github.com/DryCells-X/YouPocket/actions/workflows/build.yml/badge.svg)](https://github.com/DryCells-X/YouPocket/actions)
+
+[Install](#installation) · [Cookies](#cookies-important) · [Controls](#controls) · [Troubleshooting](#troubleshooting)
 
 <img src="docs/beranda.jpg" width="640" alt="YouPocket home screen">
 
