@@ -30,17 +30,28 @@
 
 ## Screenshots
 
-| Search | Library |
+| | |
 |---|---|
-| <img src="docs/cari.jpg" alt="Search"> | <img src="docs/koleksi.jpg" alt="Library"> |
-| **Player** | **Subtitles** |
-| <img src="docs/pemutar.jpg" alt="Player"> | <img src="docs/subtitle.jpg" alt="Subtitles"> |
+| **Search** | **Search results** |
+| <img src="docs/cari.jpg" alt="Search"> | <img src="docs/hasil.jpg" alt="Search results"> |
+| **Player** | **Channel** |
+| <img src="docs/pemutar.jpg" alt="Player"> | <img src="docs/channel.jpg" alt="Channel"> |
+| **Library** | **Favorites** |
+| <img src="docs/koleksi.jpg" alt="Library"> | <img src="docs/favorit.jpg" alt="Favorites"> |
+| **History** | **Continue watching** |
+| <img src="docs/riwayat.jpg" alt="History"> | <img src="docs/lanjutkan.jpg" alt="Continue watching"> |
 | **Offline** | **Settings** |
 | <img src="docs/offline.jpg" alt="Offline"> | <img src="docs/pengaturan.jpg" alt="Settings"> |
+| **Subtitles** | |
+| <img src="docs/subtitle.jpg" alt="Subtitles"> | |
 
 ### Theme colors
 
-<img src="docs/tema.jpg" width="640" alt="Four theme colors">
+<img src="docs/tema.jpg" alt="Red, blue, green, and purple themes">
+
+### Languages
+
+<img src="docs/bahasa.jpg" alt="Indonesian, Russian, German, and Japanese">
 
 ## Requirements
 
@@ -86,6 +97,8 @@ YouTube sometimes blocks videos or asks you to "Sign in to confirm you're not a 
 6. Make sure the file is in your **Download** folder and is named exactly `cookies.txt`.
 7. Start the server (`youpocket`), open YouPocket, and go to **Settings > Account > Import cookies**.
 8. When the import succeeds, delete `cookies.txt` from the Download folder.
+
+<img src="docs/cookies.jpg" width="480" alt="Account screen with cookie options">
 
 ### Check or remove cookies
 
