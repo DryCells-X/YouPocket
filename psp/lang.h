@@ -120,6 +120,26 @@ X(SUB_SIZE, "Subtitle size", "Ukuran subtitle", "Размер субтитров
 X(SIZE_SMALL, "Small", "Kecil", "Мелкий", "Klein", "小") \
 X(SIZE_MEDIUM, "Medium", "Sedang", "Средний", "Mittel", "中") \
 X(SIZE_LARGE, "Large", "Besar", "Крупный", "Groß", "大") \
+X(E_BOT, "YouTube asks for login. Add cookies.", "YouTube minta login. Pasang cookies.", "YouTube просит вход. Добавьте cookies.", "YouTube will Login. Cookies hinzufügen.", "ログインが必要です。Cookieを追加") \
+X(E_YTDLP, "yt-dlp problem. Update and restart.", "yt-dlp bermasalah. Update lalu restart.", "Сбой yt-dlp. Обновите и перезапустите.", "yt-dlp-Fehler. Aktualisieren, neu starten.", "yt-dlpを更新して再起動") \
+X(E_NET, "No internet connection", "Tidak ada koneksi internet", "Нет подключения к интернету", "Keine Internetverbindung", "インターネット接続がありません") \
+X(R_CK_BROKEN, "Broken cookies. Import again.", "Cookies rusak, impor ulang.", "Cookies повреждены. Импортируйте снова.", "Cookies defekt. Neu importieren.", "Cookieが壊れています") \
+X(OPTIONS, "Options", "Opsi", "Параметры", "Optionen", "オプション") \
+X(CHAPTERS, "Chapters", "Chapter", "Главы", "Kapitel", "チャプター") \
+X(SPEED, "Speed", "Kecepatan", "Скорость", "Tempo", "再生速度") \
+X(MUSIC_MODE, "Music mode", "Mode musik", "Только звук", "Musikmodus", "音楽モード") \
+X(RELATED, "Related videos", "Video terkait", "Похожие видео", "Ähnliche Videos", "関連動画") \
+X(FOLLOW, "Follow channel", "Ikuti channel", "Подписаться", "Kanal folgen", "チャンネルをフォロー") \
+X(FOLLOWED, "Channel followed", "Channel diikuti", "Вы подписались", "Kanal gefolgt", "フォローしました") \
+X(ALREADY, "Already followed", "Sudah diikuti", "Уже в подписках", "Schon gefolgt", "フォロー中") \
+X(MORE, "More", "Lainnya", "Ещё", "Mehr", "その他") \
+X(SUBS_NEW, "New from channels", "Video langganan", "Новое из подписок", "Neues aus Abos", "新着動画") \
+X(SUBS_MANAGE, "Followed channels", "Kelola langganan", "Мои подписки", "Meine Abos", "フォロー中一覧") \
+X(Q_UNFOLLOW, "Unfollow this channel?", "Berhenti mengikuti channel ini?", "Отписаться?", "Nicht mehr folgen?", "フォローを解除しますか") \
+X(PLAYLIST_FIND, "Search playlist", "Cari playlist", "Поиск плейлиста", "Playlist suchen", "再生リストを検索") \
+X(STATS, "Statistics", "Statistik", "Статистика", "Statistik", "統計") \
+X(DOWNLOADS, "Downloads", "Unduhan", "Загрузки", "Downloads", "ダウンロード") \
+X(NOTHING, "Nothing here", "Tidak ada isi", "Здесь пусто", "Nichts vorhanden", "項目がありません") \
 X(PLEASE_WAIT, "Please wait...", "Mohon tunggu...", "Подождите...", "Bitte warten...", "お待ちください...") \
 X(VOLUME, "Volume", "Volume", "Громкость", "Lautstärke", "音量") \
 X(TYPE_CMD, "Type youpocket in Termux.", "Ketik youpocket di Termux.", "Введите youpocket в Termux.", "youpocket in Termux eingeben.", "Termuxでyoupocketと入力") \

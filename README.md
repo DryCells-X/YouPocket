@@ -30,6 +30,9 @@
 - 5 languages: English, Indonesia, Русский, Deutsch, 日本語
 - Theme colors, data saver, and sleep timer
 - Intro jingle, tab transitions, and adjustable subtitle size
+- Follow channels, search playlists, and open related videos
+- Chapters, playback speed, audio-only music mode, and SponsorBlock (on by default, uses sponsor.ajay.app)
+- Watch statistics and download progress
 
 ## Screenshots
 
@@ -138,7 +141,8 @@ Change the path to match your folder, run `chmod +x ~/.termux/boot/youpocket`, t
 | L / R | Switch tabs (on Home) | Previous / next video |
 | D-pad left/right | Select | Rewind / forward |
 | D-pad up/down | Select | Volume |
-| START | New suggestions (on Home) | |
+| START | New suggestions (on Home) | Video options         |
+| □ (in Library)   | More: subscriptions, playlists, stats   |                       |
 
 Your queue is in **Library > SELECT** and plays in order.
 

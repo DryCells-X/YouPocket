@@ -5,13 +5,16 @@ import os
 import socket
 import struct
 import subprocess
+import urllib.error
+import urllib.parse
+import urllib.request
 import sys
 import threading
 import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
-VERSI = "1.8.3"
+VERSI = "1.8.4"
 PORT = 8000
 PAGE = 6
 FPS = 15
@@ -36,6 +39,33 @@ def load(key):
 def store(key, items):
     with open(FILES[key], "w", encoding="utf-8") as f:
         json.dump(items[:100], f)
+
+
+galat = ""                  # kode kesalahan terakhir, ditanyakan PSP lewat "C galat"
+
+
+def catat_galat(err):
+    global galat
+    t = str(err).lower()
+    if "sign in to confirm" in t:
+        galat = "bot"
+    elif "no suitable extractor" in t or "unable to extract" in t:
+        galat = "ytdlp"
+    elif any(x in t for x in ("resolve", "timed out", "network", "getaddrinfo",
+                              "name or service", "no address")):
+        galat = "net"
+
+
+def cookies_rusak():
+    """True jika ada cookies.txt tetapi yt-dlp tidak bisa membacanya."""
+    if not os.path.isfile(COOKIES):
+        return False
+    try:
+        from yt_dlp.cookies import YoutubeDLCookieJar
+        YoutubeDLCookieJar(COOKIES).load()
+    except Exception:
+        return True
+    return False
 
 
 def brief(e):
@@ -156,15 +186,15 @@ def set_language(n):
     with lock:
         if read_list(BAHASA) != [n, VERSI]:
             write_list(BAHASA, [n, VERSI])
-            if os.path.isfile(SARAN):
-                os.remove(SARAN)
+            if os.path.isfile(SARAN):     # disimpan sebagai cadangan
+                os.replace(SARAN, SARAN + ".lama")
 
 
 def build_home():
     """Racik saran dari pencarian dan channel tontonan terakhir."""
     history = load("@his")
     channels = [e["channel"] for e in history if e.get("channel")]
-    seeds = list(dict.fromkeys(read_list(CARI)[:3] + channels[:2] + TOPIK_BAHASA[(read_list(BAHASA) or [0])[0]]))[:5]
+    seeds = list(dict.fromkeys(read_list(CARI)[:3] + channel_top()[:2] + channels[:1] + TOPIK_BAHASA[(read_list(BAHASA) or [0])[0]]))[:5]
 
     def find(term):
         try:
@@ -172,12 +202,13 @@ def build_home():
                 return list(y.extract_info(f"ytsearch10:{term}", download=False)["entries"])
         except Exception as e:
             print("Saran gagal:", term, e)
+            catat_galat(e)
             return []
 
     with ThreadPoolExecutor(5) as pool:
         found = list(pool.map(find, seeds))
-    seen = {e["id"] for e in history[:30]}
-    mixed = []
+    mixed = video_baru(2, 3)          # langganan tampil paling atas
+    seen = {e["id"] for e in history[:30]} | {e["id"] for e in mixed}
     for i in range(10):          # selang-seling antar topik
         for group in found:
             if i < len(group) and group[i]["id"] not in seen:
@@ -195,10 +226,22 @@ def account(action):
         if n.isdigit() and int(n) < len(TOPIK_BAHASA):
             set_language(int(n))
         return "OK"
+    if action.startswith("ikuti "):
+        return ikuti(entries[int(action[6:])])
+    if action.startswith("berhenti "):
+        with lock:
+            old = read_list(LANGGANAN)
+            n = int(action[9:])
+            if 0 <= n < len(old):
+                del old[n]
+                write_list(LANGGANAN, old)
+        return "OK"
+    if action == "galat":
+        return galat or "-"
     if action == "riwayat":
         with lock:
             store("@his", [])
-            for path in (SARAN, CARI):
+            for path in (SARAN, SARAN + ".lama", CARI, STATISTIK):
                 if os.path.isfile(path):
                     os.remove(path)
             if os.path.isfile(POSISI):
@@ -222,6 +265,8 @@ def account(action):
     if action == "cek":
         if not os.path.isfile(COOKIES):
             return "Belum ada cookies."
+        if cookies_rusak():
+            return "Cookies rusak, impor ulang."
         if cookie_login(COOKIES):
             return "Cookies terpasang (belum dites ke YouTube)."
         return "Cookies kedaluwarsa atau bukan akun login."
@@ -258,7 +303,9 @@ def account(action):
 def ydl(**extra):
     import yt_dlp
     opts = {"quiet": True, "js_runtimes": {"node": {}}, **extra}
-    if os.path.isfile(COOKIES):
+    if cookies_rusak():
+        print("cookies.txt rusak, diabaikan. Impor ulang lewat Pengaturan > Akun.")
+    elif os.path.isfile(COOKIES):
         opts["cookiefile"] = COOKIES
     return yt_dlp.YoutubeDL(opts)
 
@@ -343,7 +390,14 @@ def download(e, height=360):
         target = os.path.join(DL, vid + ".mp4")
         fmt = ("bv*[height<=240]+ba/b[height<=240]/18/b" if height == 240
                else "18/b[height<=360]/b")
-        with ydl(format=fmt, merge_output_format="mp4", noplaylist=True, outtmpl=target) as y:
+        def maju(d):
+            total = d.get("total_bytes") or d.get("total_bytes_estimate")
+            if total:
+                unduh[vid] = (e.get("title"), min(99, int(d.get("downloaded_bytes", 0) * 100 / total)))
+
+        unduh[vid] = (e.get("title"), 0)
+        with ydl(format=fmt, merge_output_format="mp4", noplaylist=True, outtmpl=target,
+                 progress_hooks=[maju]) as y:
             info = y.extract_info(e["url"], download=True)
         with open(os.path.join(DL, vid + ".sub.json"), "w", encoding="utf-8") as f:
             json.dump({w: cues(info, w) for w in ("id", "en")}, f)
@@ -358,6 +412,7 @@ def download(e, height=360):
         print("Unduhan gagal:", err)
     finally:
         busy.discard(vid)
+        unduh.pop(vid, None)
 
 
 def toggle_download(e, height=0):
@@ -413,12 +468,24 @@ def channel(text):
 def page(start, text):
     global query, entries
     with lock:
-        if text.startswith("@ch"):
+        if text == "@subs":
+            if start == 0 or text != query:
+                query, entries = text, video_baru(5)
+        elif text.startswith(("@rel", "@pl")):
+            kind, _, n = text.partition(" ")
+            if start == 0 and n:
+                found = (terkait(entries[int(n)]) if kind == "@rel"
+                         else [brief(x) for x in flat(playlists[int(n)], 100)])
+                query, entries = kind, found
+        elif text.startswith("@ch"):
             if start == 0:
                 query, entries = text, [dict(x) for x in channel(text)]
         elif text == "@home":
             if start == 0 or text != query:
-                query, entries = text, read_list(SARAN) or build_home()
+                found = read_list(SARAN) or build_home() or read_list(SARAN + ".lama")
+                top = lanjutan()[:2]
+                ids = {e["id"] for e in top}
+                query, entries = text, top + [e for e in found if e["id"] not in ids]
         elif text == "@res":
             if start == 0 or text != query:
                 saved = positions()
@@ -483,7 +550,9 @@ def jpegs(pipe):
         buf += chunk
 
 
-def play(conn, e, start=0, low=False, sub=False, want="id", size=0):
+def play(conn, e, start=0, mode=0, want="id"):
+    low, sub, size = mode & 1, mode & 2, mode >> 2 & 3
+    speed, musik = KECEPATAN[mode >> 5 & 3], mode & 128
     local = e.get("file") or os.path.join(DL, e["id"] + ".mp4")
     src = local if os.path.isfile(local) else e["url"]
     procs = []
@@ -496,7 +565,7 @@ def play(conn, e, start=0, low=False, sub=False, want="id", size=0):
         w, h, q = (320, 180, "12") if low else (480, 272, "5")
 
         burn = ""
-        if sub:
+        if sub and not musik:
             if src == local:
                 try:
                     with open(os.path.join(DL, e["id"] + ".sub.json"), encoding="utf-8") as f:
@@ -519,12 +588,43 @@ def play(conn, e, start=0, low=False, sub=False, want="id", size=0):
             procs.append(subprocess.Popen(cmd, stdout=subprocess.PIPE))
             return procs[-1].stdout
 
-        video = ffmpeg("-an", "-vf", f"fps={FPS},scale={w}:{h}:force_original_aspect_ratio=decrease,"
-                       f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2{burn}", "-q:v", q,
-                       "-pix_fmt", "yuvj420p", "-f", "mjpeg")
-        audio = ffmpeg("-vn", "-ac", "2", "-ar", "44100", "-f", "s16le")
-        for frame in jpegs(video):
-            pcm = audio.read(AUDIO_LEN).ljust(AUDIO_LEN, b"\0")
+        fit = (f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
+               f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2")
+        tempo = [] if speed == 1 else ["-af", f"atempo={speed}"]
+        audio = ffmpeg("-vn", *tempo, "-ac", "2", "-ar", "44100", "-f", "s16le")
+        if musik:             # hanya audio: satu gambar diam dipakai berulang
+            cover = os.path.join(DL, e["id"] + ".jpg")
+            if not os.path.isfile(cover):
+                cover = f"https://i.ytimg.com/vi/{e['id']}/hqdefault.jpg"
+            still = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-i", cover,
+                                    "-vf", fit, "-frames:v", "1", "-pix_fmt", "yuvj420p",
+                                    "-f", "mjpeg", "pipe:1"], capture_output=True, timeout=15).stdout
+
+            def frames():
+                while still:
+                    pcm = audio.read(AUDIO_LEN)
+                    if not pcm:
+                        return
+                    yield still, pcm.ljust(AUDIO_LEN, b"\0")
+        else:
+            rate = "" if speed == 1 else f",setpts=PTS/{speed}"
+            video = ffmpeg("-an", "-vf", f"{fit}{burn}{rate},fps={FPS}", "-q:v", q,
+                           "-pix_fmt", "yuvj420p", "-f", "mjpeg")
+
+            def frames():
+                for frame in jpegs(video):
+                    yield frame, audio.read(AUDIO_LEN).ljust(AUDIO_LEN, b"\0")
+
+        total = int(e.get("duration") or 0)
+        skip = sponsor(e["id"]) if mode & 16 and total else []
+        for frame, pcm in frames():
+            now = start + sent * AUDIO_LEN / 4 / 44100 * speed
+            end = next((b for a, b in skip if a <= now < b - 1), 0)
+            if end:
+                if total and end > total - 5:       # bagian penutup: anggap selesai
+                    break
+                conn.sendall(struct.pack("<II", 0xFFFFFFFE, int(end) + 1))
+                return
             conn.sendall(struct.pack("<I", len(frame)) + frame + pcm)
             sent += 1
         if not sent:
@@ -534,7 +634,8 @@ def play(conn, e, start=0, low=False, sub=False, want="id", size=0):
     finally:
         if sent:
             # dikurangi 3 detik untuk data yang masih di penampung
-            save_position(e, start + sent * AUDIO_LEN / 4 / 44100 - 3, finished)
+            save_position(e, start + sent * AUDIO_LEN / 4 / 44100 * speed - 3, finished)
+            catat_tonton(e, sent * AUDIO_LEN / 4 / 44100)
         for p in procs:
             p.kill()
             p.wait()
@@ -562,13 +663,142 @@ def sub_list(e):
     return "".join(f"{c}\t{NAMES.get(c.split('-')[0], c)}\n" for c in codes)
 
 
+LANGGANAN = os.path.join(HERE, "langganan.json")
+STATISTIK = os.path.join(HERE, "statistik.json")
+unduh, playlists, segmen = {}, [], {}   # kemajuan unduhan; playlist; cache SponsorBlock
+KECEPATAN = (1.0, 1.25, 1.5, 2.0)
+
+
+def statistik():
+    data = read_list(STATISTIK)
+    return data if isinstance(data, dict) else {"detik": 0, "channel": {}}
+
+
+def catat_tonton(e, detik=0, putar=0):
+    with lock:
+        data = statistik()
+        data["detik"] += int(detik)
+        name = e.get("channel")
+        if putar and name:
+            data["channel"][name] = data["channel"].get(name, 0) + 1
+        write_list(STATISTIK, data)
+
+
+def channel_top():
+    seen = statistik()["channel"]
+    return sorted(seen, key=seen.get, reverse=True)
+
+
+def flat(url, limit=30):
+    with ydl(extract_flat=True, playlistend=limit) as y:
+        return [x for x in y.extract_info(url, download=False)["entries"] if x]
+
+
+def video_baru(per=3, maks=8):
+    """Video terbaru dari channel yang diikuti."""
+    subs_list = read_list(LANGGANAN)[:maks]
+
+    def ambil(c):
+        try:
+            return [dict(brief(x), channel=c["nama"]) for x in flat(c["url"] + "/videos", per)]
+        except Exception as err:
+            print("Langganan gagal:", c["nama"], err)
+            catat_galat(err)
+            return []
+
+    with ThreadPoolExecutor(4) as pool:
+        found = list(pool.map(ambil, subs_list))
+    return [g[i] for i in range(per) for g in found if i < len(g)]
+
+
+def ikuti(e):
+    with ydl(noplaylist=True) as y:
+        info = y.extract_info(e["url"], download=False)
+    url = info.get("channel_url") or info.get("uploader_url")
+    if not url:
+        return "GAGAL"
+    name = info.get("channel") or info.get("uploader") or url
+    with lock:
+        old = read_list(LANGGANAN)
+        if any(c["url"] == url for c in old):
+            return "SUDAH"
+        write_list(LANGGANAN, [{"nama": name, "url": url}] + old)
+    return "IKUT"
+
+
+def lanjutan():
+    saved = positions()
+    return [e for e in load("@his") if e["id"] in saved]
+
+
+def terkait(e):
+    found = flat(f"https://www.youtube.com/watch?v={e['id']}&list=RD{e['id']}")
+    return [brief(x) for x in found if x.get("id") != e["id"]]
+
+
+def daftar(kind, arg):
+    """Isi menu di PSP: baris "nilai<TAB>teks", maksimal 40 baris."""
+    rows = []
+    if kind == "bab":
+        e = entries[int(arg)]
+        src = e.get("file") or os.path.join(DL, e["id"] + ".mp4")
+        if not os.path.isfile(src):
+            resolve(e["url"])
+            for c in subs.get(e["url"], {}).get("chapters") or []:
+                s = int(c.get("start_time") or 0)
+                rows.append((s, f"{s // 60}:{s % 60:02d}  {c.get('title') or ''}"))
+    elif kind == "subs":
+        rows = [(i, c["nama"]) for i, c in enumerate(read_list(LANGGANAN))]
+    elif kind == "stat":
+        data = statistik()
+        rows = [(0, f"Total  {data['detik'] // 3600}h {data['detik'] // 60 % 60}m")]
+        rows += [(0, f"{data['channel'][n]}x  {n}") for n in channel_top()[:8]]
+    elif kind == "dl":
+        rows = [(0, f"{p}%  {t}") for t, p in list(unduh.values())]
+        size = 0
+        if os.path.isdir(DL):
+            size = sum(os.path.getsize(os.path.join(DL, n)) for n in os.listdir(DL))
+        rows.append((0, f"Total  {size / 1048576:.0f} MB ({len(load('@off'))} video)"))
+    elif kind == "pl":
+        found = flat("https://www.youtube.com/results?search_query="
+                     + urllib.parse.quote_plus(arg) + "&sp=EgIQAw%253D%253D", 10)
+        playlists[:] = [x["url"] for x in found]
+        rows = [(i, x.get("title") or "?") for i, x in enumerate(found)]
+    return "".join(f"{v}\t{clean(t)}\n" for v, t in rows[:40])
+
+
+def sponsor(vid):
+    """Bagian sponsor/intro/outro menurut data komunitas SponsorBlock."""
+    if vid not in segmen:
+        url = ("https://sponsor.ajay.app/api/skipSegments?videoID=" + urllib.parse.quote(vid)
+               + "&categories=" + urllib.parse.quote('["sponsor","intro","outro"]'))
+        try:
+            with urllib.request.urlopen(url, timeout=4) as f:
+                segmen[vid] = [s["segment"] for s in json.load(f) if s.get("actionType", "skip") == "skip"]
+        except urllib.error.HTTPError as err:
+            if err.code == 404:
+                segmen[vid] = []
+        except (OSError, ValueError, KeyError):
+            pass
+    return segmen.get(vid, [])
+
+
+segmen = {}
+
+
 def client(conn):
     with conn:
         try:
             line = conn.makefile("rb").readline().decode("utf-8", "ignore").strip()
             cmd, _, arg = line.partition(" ")
+            global galat
+            if cmd in ("S", "P", "M"):
+                galat = ""
             if cmd == "C":
                 conn.sendall(account(arg).encode()[:63].ljust(64, b"\0"))
+            elif cmd == "M":
+                kind, _, rest = arg.partition(" ")
+                conn.sendall(daftar(kind, rest).encode())
             elif cmd == "S":
                 start, _, text = arg.partition(" ")
                 print("Mencari:", text, "dari", start)
@@ -595,12 +825,14 @@ def client(conn):
                 print("Memutar:", e.get("title"), "dari detik", start)
                 if not start:
                     remember(e)
+                    catat_tonton(e, putar=1)
                 conn.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
-                play(conn, e, start, mode & 1, mode & 2, parts[3] if len(parts) > 3 else "id", mode >> 2)
+                play(conn, e, start, mode, parts[3] if len(parts) > 3 else "id")
         except ConnectionError:
             print("PSP berhenti")
         except Exception as e:
             print("Error:", e)
+            catat_galat(e)
 
 
 def main():
