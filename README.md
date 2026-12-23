@@ -29,6 +29,7 @@
 - Channel pages, offline downloads, and subtitles
 - 5 languages: English, Indonesia, Русский, Deutsch, 日本語
 - Theme colors, data saver, and sleep timer
+- Intro jingle, tab transitions, and adjustable subtitle size
 
 ## Screenshots
 

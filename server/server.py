@@ -11,7 +11,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
-VERSI = "1.8.2"
+VERSI = "1.8.3"
 PORT = 8000
 PAGE = 6
 FPS = 15
@@ -293,7 +293,6 @@ busy, subs, chan = set(), {}, [""]
 
 def cues(info, want="id"):
     """subtitle YouTube (json3) menjadi [(mulai, akhir, teks)]; want = id / en"""
-    import urllib.request
     manual, auto = info.get("subtitles") or {}, info.get("automatic_captions") or {}
     other = "en" if want == "id" else "id"
     order = []
@@ -305,9 +304,11 @@ def cues(info, want="id"):
         if not link:
             continue
         try:
-            with urllib.request.urlopen(link, timeout=15) as f:
-                events = json.load(f).get("events", [])
-        except (OSError, ValueError):
+            # lewat yt-dlp supaya cookies dan header ikut terkirim
+            with ydl(socket_timeout=15) as y:
+                events = json.load(y.urlopen(link)).get("events", [])
+        except Exception as err:
+            print("Subtitle gagal diambil:", lang, err)
             continue
         out = []
         for ev in events:
@@ -482,7 +483,7 @@ def jpegs(pipe):
         buf += chunk
 
 
-def play(conn, e, start=0, low=False, sub=False, want="id"):
+def play(conn, e, start=0, low=False, sub=False, want="id", size=0):
     local = e.get("file") or os.path.join(DL, e["id"] + ".mp4")
     src = local if os.path.isfile(local) else e["url"]
     procs = []
@@ -492,7 +493,7 @@ def play(conn, e, start=0, low=False, sub=False, want="id"):
         url, pre = resolve(src)
         if start:
             pre = ["-ss", str(start), *pre]
-        w, h, q = (320, 180, "12") if low else (480, 272, "7")
+        w, h, q = (320, 180, "12") if low else (480, 272, "5")
 
         burn = ""
         if sub:
@@ -508,7 +509,7 @@ def play(conn, e, start=0, low=False, sub=False, want="id"):
                 items = cues(subs.get(src, {}), want)
             path = write_srt(items, start)
             if path:
-                burn = f",subtitles={path}:fontsdir=/system/fonts:force_style='FontName=Roboto,FontSize=20'"
+                burn = f",subtitles={path}:fontsdir=/system/fonts:force_style='FontName=Roboto,FontSize={(20, 15, 27)[size % 3]}'"
             else:
                 print("Video ini tidak punya subtitle")
                 conn.sendall(struct.pack("<I", 0xFFFFFFFF))   # beri tahu PSP
@@ -595,7 +596,7 @@ def client(conn):
                 if not start:
                     remember(e)
                 conn.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
-                play(conn, e, start, mode & 1, mode & 2, parts[3] if len(parts) > 3 else "id")
+                play(conn, e, start, mode & 1, mode & 2, parts[3] if len(parts) > 3 else "id", mode >> 2)
         except ConnectionError:
             print("PSP berhenti")
         except Exception as e:

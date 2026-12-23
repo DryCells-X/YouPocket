@@ -116,6 +116,10 @@ X(Q_DEL, "Removed from queue", "Dihapus dari antrean", "Удалено из оч
 X(HOLD_X, "Hold X: Queue", "Tahan X: Antrean", "Держать X: очередь", "X halten: Playlist", "X長押し:キュー") \
 X(SUB_LANG, "Subtitle language", "Bahasa subtitle", "Язык субтитров", "Untertitelsprache", "字幕の言語") \
 X(NO_SUB, "No subtitles for this video", "Video ini tidak punya subtitle", "У этого видео нет субтитров", "Keine Untertitel verfügbar", "この動画には字幕がありません") \
+X(SUB_SIZE, "Subtitle size", "Ukuran subtitle", "Размер субтитров", "Untertitelgröße", "字幕の大きさ") \
+X(SIZE_SMALL, "Small", "Kecil", "Мелкий", "Klein", "小") \
+X(SIZE_MEDIUM, "Medium", "Sedang", "Средний", "Mittel", "中") \
+X(SIZE_LARGE, "Large", "Besar", "Крупный", "Groß", "大") \
 X(PLEASE_WAIT, "Please wait...", "Mohon tunggu...", "Подождите...", "Bitte warten...", "お待ちください...") \
 X(VOLUME, "Volume", "Volume", "Громкость", "Lautstärke", "音量") \
 X(TYPE_CMD, "Type youpocket in Termux.", "Ketik youpocket di Termux.", "Введите youpocket в Termux.", "youpocket in Termux eingeben.", "Termuxでyoupocketと入力") \
