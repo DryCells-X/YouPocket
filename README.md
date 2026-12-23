@@ -2,47 +2,47 @@
 
 # YouPocket
 
-**Nonton YouTube dari aplikasi homebrew PSP, di PPSSPP pada HP Android.**
+**Watch YouTube from a PSP homebrew app, running in PPSSPP on an Android phone.**
 
-<img src="docs/beranda.jpg" width="640" alt="Beranda YouPocket">
+<img src="docs/beranda.jpg" width="640" alt="YouPocket home screen">
 
 </div>
 
-> Proyek hobi. Tidak resmi dan tidak berafiliasi dengan YouTube maupun Sony.
+> A hobby project. Unofficial, and not affiliated with YouTube or Sony.
 
-## Fitur
+## Features
 
-- Beranda berisi saran video, pencarian dengan thumbnail, dan riwayat pencarian
-- Pause, lompat detik, video sebelumnya/berikutnya, putar otomatis
-- Favorit, riwayat, dan lanjutkan tontonan
-- Lihat channel, unduh untuk offline, dan subtitle
-- 5 bahasa: English, Indonesia, Русский, Deutsch, 日本語
-- Warna tema, mode hemat, dan timer tidur
+- Home screen with suggested videos, search with thumbnails, and search history
+- Pause, skip forward/back, previous/next video, autoplay
+- Favorites, history, and continue watching
+- Channel pages, offline downloads, and subtitles
+- 5 languages: English, Indonesia, Русский, Deutsch, 日本語
+- Theme colors, data saver, and sleep timer
 
-## Tampilan
+## Screenshots
 
-| Pencarian | Koleksi |
+| Search | Library |
 |---|---|
-| <img src="docs/cari.jpg" alt="Pencarian"> | <img src="docs/koleksi.jpg" alt="Koleksi"> |
-| **Pemutar** | **Subtitle** |
-| <img src="docs/pemutar.jpg" alt="Pemutar"> | <img src="docs/subtitle.jpg" alt="Subtitle"> |
-| **Offline** | **Pengaturan** |
-| <img src="docs/offline.jpg" alt="Offline"> | <img src="docs/pengaturan.jpg" alt="Pengaturan"> |
+| <img src="docs/cari.jpg" alt="Search"> | <img src="docs/koleksi.jpg" alt="Library"> |
+| **Player** | **Subtitles** |
+| <img src="docs/pemutar.jpg" alt="Player"> | <img src="docs/subtitle.jpg" alt="Subtitles"> |
+| **Offline** | **Settings** |
+| <img src="docs/offline.jpg" alt="Offline"> | <img src="docs/pengaturan.jpg" alt="Settings"> |
 
-### Warna tema
+### Theme colors
 
-<img src="docs/tema.jpg" width="640" alt="Empat warna tema">
+<img src="docs/tema.jpg" width="640" alt="Four theme colors">
 
-## Kebutuhan
+## Requirements
 
-- HP Android dan koneksi internet
-- [PPSSPP](https://www.ppsspp.org) (dites di versi 2.0.1)
-- [Termux](https://f-droid.org/packages/com.termux/) dari F-Droid
+- An Android phone with internet access
+- [PPSSPP](https://www.ppsspp.org) (tested on version 2.0.1)
+- [Termux](https://f-droid.org/packages/com.termux/) from F-Droid
 
-## Pemasangan
+## Installation
 
-1. Buka PPSSPP sekali, lalu pilih folder Memory Stick di penyimpanan biasa (bukan `Android/data`).
-2. Di Termux:
+1. Open PPSSPP once and choose a Memory Stick folder in normal storage (not `Android/data`).
+2. In Termux, run:
 
 ```bash
 pkg update
@@ -53,17 +53,43 @@ cd YouPocket
 bash pasang.sh
 ```
 
-3. Di PPSSPP: **Settings > Networking**, centang **Enable networking/WLAN**.
+3. In PPSSPP, go to **Settings > Networking** and turn on **Enable networking/WLAN**.
 
-## Cara pakai
+## How to use
 
-1. Di sesi Termux baru, ketik `youpocket` dan biarkan berjalan.
-2. Buka **YouPocket** dari daftar game PPSSPP.
-3. Matikan server dengan CTRL + C.
+1. Open a new Termux session, type `youpocket`, and leave it running. This is the server.
+2. Open **YouPocket** from the PPSSPP game list.
+3. To stop the server, press CTRL + C in Termux.
 
-### Server menyala otomatis (opsional)
+## Cookies (important)
 
-Pasang **Termux:Boot** dari F-Droid, buka sekali, setel baterai Termux ke "Tidak dibatasi", lalu buat
+YouTube sometimes blocks videos or asks you to "Sign in to confirm you're not a bot". This is a common reason for search or playback to fail. Cookies let YouPocket use a logged-in YouTube account.
+
+> **Warning:** use a spare account, never your main one. YouTube may temporarily or permanently ban an account used this way. A `cookies.txt` file gives access to that account, so never share or upload it.
+
+### How to add cookies
+
+1. Install **Firefox** on your phone, then add the [cookies.txt](https://addons.mozilla.org/firefox/addon/cookies-txt/) add-on. Allow it to run in private browsing.
+2. Open a **private tab** and sign in to YouTube with your spare account.
+3. In the same tab, open `https://www.youtube.com/robots.txt`.
+4. Use the add-on to export the cookies for this site.
+5. Close the private tab right away. This helps the cookies last longer.
+6. Make sure the file is in your **Download** folder and is named exactly `cookies.txt`.
+7. Start the server (`youpocket`), open YouPocket, and go to **Settings > Account > Import cookies**.
+8. When the import succeeds, delete `cookies.txt` from the Download folder.
+
+### Check or remove cookies
+
+In **Settings > Account**:
+
+- **Check cookies** shows whether cookies are installed or expired. It does not test them against YouTube.
+- **Delete cookies** removes them from YouPocket.
+
+If cookies expire or stop working, export a new file and import it again.
+
+### Start the server automatically (optional)
+
+Install **Termux:Boot** from F-Droid, open it once, set the Termux battery setting to "Unrestricted", then create
 `~/.termux/boot/youpocket`:
 
 ```sh
@@ -73,40 +99,68 @@ sleep 20
 python -u /storage/emulated/0/Psp/GAME/YouPocket/server.py > ~/youpocket.log 2>&1
 ```
 
-Sesuaikan lokasinya, jalankan `chmod +x ~/.termux/boot/youpocket`, lalu restart HP.
+Change the path to match your folder, run `chmod +x ~/.termux/boot/youpocket`, then restart your phone.
 
-## Kontrol
+## Controls
 
-| Tombol | Di daftar video | Saat memutar |
+| Button | In video lists | During playback |
 |---|---|---|
-| ✕ | Putar | Pause / play |
-| ○ | Kembali | Kembali |
-| □ | Favorit | Normal / Hemat |
-| △ | Lihat channel | Tampilkan panel |
-| SELECT | Unduh (hapus di Offline) | Subtitle ON / OFF |
-| L / R | Ganti tab (di Beranda) | Video sebelumnya / berikutnya |
-| D-pad kiri/kanan | Pilih | Mundur / maju |
-| START | Saran baru (di Beranda) | |
+| ✕ | Play | Pause / play |
+| ○ | Back | Back |
+| □ | Favorite | Normal / Data saver |
+| △ | View channel | Show panel |
+| SELECT | Download (delete in Offline) | Subtitles ON / OFF |
+| L / R | Switch tabs (on Home) | Previous / next video |
+| D-pad left/right | Select | Rewind / forward |
+| START | New suggestions (on Home) | |
 
-Video offline ada di **Koleksi > △**. Server tetap perlu berjalan, tetapi tidak perlu internet.
+Offline videos are in **Library > △**. The server still needs to be running, but no internet is needed.
 
-## Masalah umum
+## Troubleshooting
 
-| Masalah | Solusi |
+| Problem | Solution |
 |---|---|
-| Gagal cari atau putar | **Pengaturan > Update yt-dlp** |
-| "Sign in to confirm you're not a bot" | Ganti jaringan dan tunggu |
-| Server tidak bisa dihubungi | Pastikan `youpocket` berjalan dan WLAN PPSSPP aktif |
-| Subtitle tidak muncul | Tidak semua video punya subtitle |
-| Fitur baru tidak jalan | Perbarui `server.py` di folder game, lalu jalankan ulang | Sering kali gagal terhubung karena cookies | untuk cek cookies ada di pengaturan>akun>cek cookies, memasang cookies letakan cookies di folder download lalu pasang cookies di akun juga |
+| Search or playback fails | Run **Settings > Update yt-dlp**, then [check your cookies](#cookies-important) |
+| "Sign in to confirm you're not a bot" | Switch networks and wait, or [add cookies](#cookies-important) |
+| Cannot reach server | Make sure `youpocket` is running and PPSSPP WLAN is turned on |
+| No subtitles | Not every video has subtitles |
+| New features don't work | Update `server.py` in the game folder, then restart the server |
 
-## Cara kerja
+## How it works
 
-`psp/main.c` mengirim perintah ke `server/server.py`. Server mengambil video dengan yt-dlp,
-lalu ffmpeg mengubahnya menjadi JPEG dan audio PCM untuk PSP. PSP asli belum dites.
+`psp/main.c` sends commands to `server/server.py`. The server fetches videos with yt-dlp,
+then ffmpeg converts them to JPEG frames and PCM audio for the PSP. Not yet tested on a real PSP.
 
-## Build sendiri
+## Build it yourself
 
-Lewat tab **Actions** di GitHub, atau `make -C psp` dengan PSPSDK.
+Use the **Actions** tab on GitHub, or run `make -C psp` with PSPSDK.
 
-**Jangan pernah mengunggah `cookies.txt`.** Kalau memakai cookies, gunakan akun cadangan.
+## Credits
+
+Thanks to the people and projects that make YouPocket possible.
+
+**Inspiration and help**
+
+- [PSPTube](https://www.gamebrew.org/wiki/PSPTube) by SofiyaCat, classic YouTube homebrew for the PSP
+- [Claude](https://claude.ai) by Anthropic, AI coding assistant
+
+**Server**
+
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp): video search and streams
+- [FFmpeg](https://ffmpeg.org): video, audio, and thumbnail conversion
+- [Python](https://www.python.org) and [Node.js](https://nodejs.org)
+
+**PSP app**
+
+- [PSPDEV / PSPSDK](https://github.com/pspdev): toolchain and SDK
+- libjpeg: this software is based in part on the work of the Independent JPEG Group
+- [DejaVu Fonts](https://dejavu-fonts.github.io) and [Noto CJK](https://github.com/notofonts/noto-cjk): in-app text
+
+**Platform and tools**
+
+- [PPSSPP](https://www.ppsspp.org): PSP emulator
+- [Termux](https://termux.dev) and Termux:Boot
+- [cookies.txt](https://addons.mozilla.org/firefox/addon/cookies-txt/) by Lennon Hill
+- [Firefox](https://www.mozilla.org/firefox/) and [GitHub Actions](https://github.com/features/actions)
+
+All names and trademarks belong to their respective owners.
