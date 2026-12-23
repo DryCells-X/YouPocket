@@ -33,6 +33,7 @@ static int back = 1, port = 8000, channel;
 static char ip[64] = "127.0.0.1";
 static char query[64];
 static int count;
+static unsigned int held = 0xFFFFFFFF;
 
 static int exit_cb(int a, int b, void *c) { running = 0; return 0; }
 static int cb_thread(SceSize args, void *argp) {
@@ -44,7 +45,9 @@ static int cb_thread(SceSize args, void *argp) {
 struct err_mgr { struct jpeg_error_mgr pub; jmp_buf jump; };
 static void on_jpeg_error(j_common_ptr c) { longjmp(((struct err_mgr *)c->err)->jump, 1); }
 
-static void show_frame(unsigned char *data, int len) {
+static void overlay(int index, int frames, int paused);
+
+static void show_frame(unsigned char *data, int len, int index, int frames, int paused) {
     struct jpeg_decompress_struct d;
     struct err_mgr err;
     static unsigned char line[480 * 3];
@@ -71,6 +74,7 @@ static void show_frame(unsigned char *data, int len) {
                 dst[x] = 0xFF000000u | (s[2] << 16) | (s[1] << 8) | s[0];
         }
         jpeg_finish_decompress(&d);
+        if (frames >= 0) overlay(index, frames, paused);
         sceDisplayWaitVblankStart();
         sceDisplaySetFrameBuf(vram[back], 512, PSP_DISPLAY_PIXEL_FORMAT_8888,
                               PSP_DISPLAY_SETBUF_IMMEDIATE);
@@ -90,8 +94,6 @@ static int recv_all(int s, void *buf, int len) {
     return 1;
 }
 
-static int sent;
-
 /* sambung ke server dan kirim satu baris perintah */
 static int request(const char *cmd) {
     struct sockaddr_in a;
@@ -105,19 +107,18 @@ static int request(const char *cmd) {
         sceNetInetClose(s);
         return -1;
     }
-    sent = (int)sceNetInetSend(s, cmd, strlen(cmd), 0);
+    sceNetInetSend(s, cmd, strlen(cmd), 0);
     return s;
 }
 
 /* tunggu tombol yang baru ditekan */
 static unsigned int key(void) {
-    static unsigned int old = 0xFFFFFFFF;
     SceCtrlData pad;
     while (running) {
         unsigned int hit;
         sceCtrlReadBufferPositive(&pad, 1);
-        hit = pad.Buttons & ~old;
-        old = pad.Buttons;
+        hit = pad.Buttons & ~held;
+        held = pad.Buttons;
         if (hit) return hit;
     }
     return 0;
@@ -128,9 +129,6 @@ static unsigned int key(void) {
 #define GREY  0xFFAA9999u
 #define CARD  0xFF3A2826u
 #define ACC   0xFFC8B400u
-#define TW 72
-#define TH 40
-
 static char name[5][55], dur[5][9];
 
 static void rect(int x, int y, int w, int h, unsigned int c) {
@@ -203,28 +201,132 @@ static void message(const char *m) {
     while (running && !(key() & PSP_CTRL_CIRCLE)) {}
 }
 
-static void play(int index) {
+static int got;
+
+/* terima tanpa memblokir, sambil menampilkan kemajuan */
+static int recv_wait(int s, void *buf, int len) {
+    char *p = buf, info[64];
+    int idle = 0;
+    SceCtrlData pad;
+    while (len > 0) {
+        int n = (int)sceNetInetRecv(s, p, len, 0x80);  /* MSG_DONTWAIT */
+        if (n > 0 && n <= len) { p += n; len -= n; got += n; idle = 0; continue; }
+        if (n == 0) return 0;
+        sceCtrlPeekBufferPositive(&pad, 1);
+        if (pad.Buttons & PSP_CTRL_CIRCLE) return 0;
+        if (idle % 20 == 0) {
+            sprintf(info, "%d dtk, %d byte, n=%d err=%d", idle / 20, got, n, sceNetInetGetErrno());
+            notice("Menunggu server...", info);
+        }
+        if (++idle > 20 * 90) return 0;
+        sceKernelDelayThread(50 * 1000);
+    }
+    return 1;
+}
+
+/* kotak bersudut tajam, untuk bentuk kecil */
+static void fill(int x, int y, int w, int h, unsigned int col) {
+    int i, j;
+    for (j = y; j < y + h; j++)
+        for (i = x; i < x + w; i++) vram[back][j * 512 + i] = col;
+}
+
+/* segitiga: dir 1 ke kanan, -1 ke kiri; tinggi 17 */
+static void arrow(int x, int y, int dir, unsigned int col) {
+    int j;
+    for (j = 0; j < 17; j++) {
+        int w = (j < 9 ? j : 16 - j) + 2;
+        fill(dir > 0 ? x : x + 10 - w, y + j, w, 1, col);
+    }
+}
+
+static int seconds(const char *s) {
+    int m = 0, d = 0;
+    return sscanf(s, "%d:%d", &m, &d) == 2 ? m * 60 + d : 0;
+}
+
+/* panel kontrol di atas video */
+static void overlay(int index, int frames, int paused) {
+    int now = (int)((long long)frames * SAMPLES / 44100), total = seconds(dur[index]);
+    char t[32];
+    pspDebugScreenSetBase((u32 *)vram[back]);
+    pspDebugScreenEnableBackColor(0);
+    rect(6, 6, 468, 22, CARD);
+    text(14, 13, WHITE, name[index]);
+    rect(6, 200, 468, 66, CARD);
+    fill(16, 209, 448, 4, GREY);
+    if (total) fill(16, 209, 448 * (now < total ? now : total) / total, 4, ACC);
+    sprintf(t, "%d:%02d / %s", now / 60, now % 60, dur[index]);
+    text(16, 221, WHITE, t);
+    sprintf(t, "%d/%d", index + 1, count);
+    text(430, 221, GREY, t);
+
+    fill(186, 233, 3, 17, WHITE); arrow(190, 233, -1, WHITE);      /* prev */
+    rect(225, 227, 30, 30, ACC);
+    if (paused) arrow(236, 234, 1, WHITE);
+    else { fill(233, 234, 5, 16, WHITE); fill(242, 234, 5, 16, WHITE); }
+    arrow(280, 233, 1, WHITE); fill(291, 233, 3, 17, WHITE);       /* next */
+
+    text(160, 253, GREY, "L");
+    text(305, 253, GREY, "R");
+    text(16, 253, GREY, paused ? "X: Play" : "X: Pause");
+    text(394, 253, GREY, "O: Kembali");
+}
+
+/* hasil: nomor video berikutnya, atau -1 untuk kembali ke daftar */
+static int play(int index) {
     SceCtrlData pad;
     char cmd[16];
-    int s, ab = 0, frames = 0, stopped = 0;
+    int s, ab = 0, frames = 0, paused = 0, show = 45, next = -1, stopped = 0;
+    unsigned int len = 0, shown = 0;
 
     notice("Memuat video...", name[index]);
     sprintf(cmd, "P %d\n", index);
     s = request(cmd);
-    if (s < 0) { message("Server tidak bisa dihubungi."); return; }
+    if (s < 0) { message("Server tidak bisa dihubungi."); return -1; }
+    sceCtrlPeekBufferPositive(&pad, 1);
+    held = pad.Buttons;
+    got = 0;
     while (running) {
-        unsigned int len;
+        unsigned int hit;
         sceCtrlPeekBufferPositive(&pad, 1);
-        if (pad.Buttons & PSP_CTRL_CIRCLE) { stopped = 1; break; }
-        if (!recv_all(s, &len, 4) || len == 0 || len > MAX_JPEG) break;
+        hit = pad.Buttons & ~held;
+        held = pad.Buttons;
+        if (hit & PSP_CTRL_CIRCLE) { stopped = 1; break; }
+        if (hit & (PSP_CTRL_RTRIGGER | PSP_CTRL_RIGHT)) { next = (index + 1) % count; break; }
+        if (hit & (PSP_CTRL_LTRIGGER | PSP_CTRL_LEFT)) { next = (index + count - 1) % count; break; }
+        if (hit & PSP_CTRL_TRIANGLE) show = show ? 0 : 45;
+        if ((hit & PSP_CTRL_CROSS) && frames) {
+            paused = !paused;
+            show = 45;
+            if (paused) show_frame(jpg, shown, index, frames, 1);
+        }
+        if (paused) { sceDisplayWaitVblankStart(); continue; }
+
+        /* paket pertama ditunggu lama, jadi bisa dibatalkan */
+        if (!(frames ? recv_all(s, &len, 4) : recv_wait(s, &len, 4))) {
+            sceCtrlPeekBufferPositive(&pad, 1);
+            stopped = (pad.Buttons & PSP_CTRL_CIRCLE) != 0;
+            held = pad.Buttons;
+            break;
+        }
+        if (len == 0) {                       /* video habis: lanjut otomatis */
+            if (frames && index + 1 < count) next = index + 1;
+            break;
+        }
+        if (len > MAX_JPEG) break;
         if (!recv_all(s, jpg, len) || !recv_all(s, audio[ab], AUDIO_LEN)) break;
-        show_frame(jpg, len); frames++;
+        shown = len;
+        frames++;
+        show_frame(jpg, len, index, show ? frames : -1, 0);
+        if (show) show--;
         sceAudioOutputPannedBlocking(channel, PSP_AUDIO_VOLUME_MAX,
                                      PSP_AUDIO_VOLUME_MAX, audio[ab]);
         ab ^= 1;
     }
     sceNetInetClose(s);
-    if (!frames && !stopped) message("Video gagal diputar. Cek log server.");
+    if (!frames && !stopped && next < 0) message("Video gagal diputar. Cek log server.");
+    return next;
 }
 
 static void results(void) {
@@ -233,50 +335,56 @@ static void results(void) {
         unsigned int k;
         begin(query);
         for (i = 0; i < count; i++) {
-            int top = 33 + i * 44;
-            if (i == sel) { rect(6, top - 2, 468, 44, ACC); rect(9, top, 463, 40, CARD); }
-            text(22, top + 9, WHITE, name[i]);
-            text(22, top + 25, i == sel ? ACC : GREY, dur[i]);
+            int top = 34 + i * 42;
+            char no[2] = { '1' + i, 0 };
+            if (i == sel) rect(6, top - 2, 468, 42, ACC);
+            rect(8, top, 464, 38, CARD);
+            rect(16, top + 8, 22, 22, i == sel ? ACC : 0xFF5A4644u);
+            text(24, top + 16, WHITE, no);
+            text(48, top + 8, WHITE, name[i]);
+            text(48, top + 24, i == sel ? ACC : GREY, dur[i]);
         }
+        fill(0, 248, 480, 24, CARD);
         icon(20, 260, 0, "Putar");
         icon(100, 260, 1, "Kembali");
-        text(200, 257, GREY, "Atas/Bawah: pilih");
+        text(330, 257, GREY, "Atas/Bawah: pilih");
         flip();
         k = key();
         if (k & PSP_CTRL_UP) sel = (sel + count - 1) % count;
         if (k & PSP_CTRL_DOWN) sel = (sel + 1) % count;
-        if (k & PSP_CTRL_CROSS) play(sel);
+        if (k & PSP_CTRL_CROSS) {
+            int n = sel;
+            while (n >= 0 && running) { sel = n; n = play(n); }
+        }
         if (k & PSP_CTRL_CIRCLE) return;
     }
 }
 
 static void search(void) {
-    static char list[1024];
-    char cmd[80], *p, *t;
-    int s, got = 0;
+    char cmd[80];
+    unsigned char n = 0;
+    char info[64];
+    int s, i;
 
     notice("Mencari...", query);
     sprintf(cmd, "S %s\n", query);
     s = request(cmd);
     if (s < 0) { message("Server tidak bisa dihubungi."); return; }
-    while (got < (int)sizeof(list) - 1) {
-        int room = sizeof(list) - 1 - got;
-        int n = (int)sceNetInetRecv(s, list + got, room, 0);
-        if (n <= 0 || n > room) break;
-        got += n;
-    }
-    sceNetInetClose(s);
-    list[got] = 0;
     count = 0;
-    for (p = strtok(list, "\n"); p && count < 5; p = strtok(NULL, "\n")) {
-        t = strchr(p, '\t');
-        if (t) *t++ = 0;
-        snprintf(name[count], sizeof(name[0]), "%s", p);
-        snprintf(dur[count], sizeof(dur[0]), "%s", t ? t : "");
-        count++;
-    }
+    got = 0;
+    if (recv_wait(s, &n, 1) && n <= 5)
+        for (i = 0; i < n; i++) {
+            memset(name[i], 0, sizeof(name[i]));
+            memset(dur[i], 0, sizeof(dur[i]));
+            if (!recv_wait(s, name[i], 54) || !recv_wait(s, dur[i], 8)) break;
+            count++;
+        }
+    sceNetInetClose(s);
     if (count) results();
-    else message("Tidak ada hasil. Cek log server.");
+    else {
+        sprintf(info, "Tidak ada hasil. Diterima %d byte.", got);
+        message(info);
+    }
 }
 
 static void keyboard(void) {
