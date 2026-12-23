@@ -11,7 +11,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
-VERSI = "1.7.7"
+VERSI = "1.7.8"
 PORT = 8000
 PAGE = 6
 FPS = 15
@@ -53,6 +53,16 @@ def favorite(e):
         rest = [x for x in old if x["id"] != e["id"]]
         added = len(rest) == len(old)
         store("@fav", [brief(e)] + rest if added else rest)
+    return added
+
+
+def toggle_queue(e):
+    """1 masuk antrean (di urutan akhir), 0 dikeluarkan"""
+    with lock:
+        old = load("@q")
+        rest = [x for x in old if x["id"] != e["id"]]
+        added = len(rest) == len(old)
+        store("@q", rest + [brief(e)] if added else rest)
     return added
 
 
@@ -277,14 +287,20 @@ def clean(text):
 
 DL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "unduhan")
 FILES["@off"] = os.path.join(DL, "daftar.json")
+FILES["@q"] = os.path.join(HERE, "antrean.json")
 busy, subs, chan = set(), {}, [""]
 
 
-def cues(info):
-    """subtitle YouTube (json3) menjadi [(mulai, akhir, teks)]"""
+def cues(info, want="id"):
+    """subtitle YouTube (json3) menjadi [(mulai, akhir, teks)]; want = id / en"""
     import urllib.request
     manual, auto = info.get("subtitles") or {}, info.get("automatic_captions") or {}
-    for tracks, lang in ((manual, "id"), (manual, "en"), (auto, "id-orig"), (auto, "en-orig"), (auto, "id")):
+    other = "en" if want == "id" else "id"
+    order = []
+    for code in (want, other):
+        order += [(manual, k) for k in manual if k == code or k.startswith(code + "-")]
+        order += [(auto, code + "-orig"), (auto, code)]
+    for tracks, lang in order:
         link = next((t["url"] for t in tracks.get(lang, []) if t.get("ext") == "json3"), None)
         if not link:
             continue
@@ -327,7 +343,7 @@ def download(e):
         with ydl(format="18/b[height<=480]/b", noplaylist=True, outtmpl=target) as y:
             info = y.extract_info(e["url"], download=True)
         with open(os.path.join(DL, vid + ".sub.json"), "w", encoding="utf-8") as f:
-            json.dump(cues(info), f)
+            json.dump({w: cues(info, w) for w in ("id", "en")}, f)
         image = thumbnail(vid)
         with open(os.path.join(DL, vid + ".jpg"), "wb") as f:
             f.write(image)
@@ -462,7 +478,7 @@ def jpegs(pipe):
         buf += chunk
 
 
-def play(conn, e, start=0, low=False, sub=False):
+def play(conn, e, start=0, low=False, sub=False, want="id"):
     local = e.get("file") or os.path.join(DL, e["id"] + ".mp4")
     src = local if os.path.isfile(local) else e["url"]
     procs = []
@@ -480,10 +496,12 @@ def play(conn, e, start=0, low=False, sub=False):
                 try:
                     with open(os.path.join(DL, e["id"] + ".sub.json"), encoding="utf-8") as f:
                         items = json.load(f)
+                    if isinstance(items, dict):     # unduhan lama berupa list
+                        items = items.get(want) or items.get("id") or items.get("en") or []
                 except (OSError, ValueError):
                     items = []
             else:
-                items = cues(subs.get(src, {}))
+                items = cues(subs.get(src, {}), want)
             path = write_srt(items, start)
             if path:
                 burn = f",subtitles={path}:fontsdir=/system/fonts:force_style='FontName=Roboto,FontSize=20'"
@@ -527,13 +545,16 @@ def client(conn):
                 start, _, text = arg.partition(" ")
                 print("Mencari:", text, "dari", start)
                 conn.sendall(page(int(start), text))
-            elif cmd in ("P", "F", "D"):
+            elif cmd in ("P", "F", "D", "Q"):
                 nums = [int(x) for x in arg.split()]
                 if not nums or not 0 <= nums[0] < len(entries):
                     return
                 e = entries[nums[0]]
                 if cmd == "F":
                     conn.sendall(bytes([favorite(e)]))
+                    return
+                if cmd == "Q":
+                    conn.sendall(bytes([toggle_queue(e)]))
                     return
                 if cmd == "D":
                     conn.sendall(bytes([toggle_download(e)]))
@@ -543,7 +564,7 @@ def client(conn):
                 if not start:
                     remember(e)
                 conn.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
-                play(conn, e, start, mode & 1, mode & 2)
+                play(conn, e, start, mode & 1, mode & 2, "en" if mode & 4 else "id")
         except ConnectionError:
             print("PSP berhenti")
         except Exception as e:

@@ -24,6 +24,8 @@
 - Home screen with suggested videos, search with thumbnails, and search history
 - Pause, skip forward/back, previous/next video, autoplay
 - Favorites, history, and continue watching
+- Watch queue, in-player volume, and Indonesian or English subtitles
+- Reconnects automatically once the server is running
 - Channel pages, offline downloads, and subtitles
 - 5 languages: English, Indonesia, Русский, Deutsch, 日本語
 - Theme colors, data saver, and sleep timer
@@ -127,14 +129,17 @@ Change the path to match your folder, run `chmod +x ~/.termux/boot/youpocket`, t
 
 | Button | In video lists | During playback |
 |---|---|---|
-| ✕ | Play | Pause / play |
+| ✕ | Play (hold: add to / remove from queue) | Pause / play |
 | ○ | Back | Back |
 | □ | Favorite | Normal / Data saver |
 | △ | View channel | Show panel |
 | SELECT | Download (delete in Offline) | Subtitles ON / OFF |
 | L / R | Switch tabs (on Home) | Previous / next video |
 | D-pad left/right | Select | Rewind / forward |
+| D-pad up/down | Select | Volume |
 | START | New suggestions (on Home) | |
+
+Your queue is in **Library > SELECT** and plays in order.
 
 Offline videos are in **Library > △**. The server still needs to be running, but no internet is needed.
 

@@ -24,7 +24,7 @@ PSP_MODULE_INFO("YouPocket", 0, 1, 4);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
-#define VERSI     "1.7.7"
+#define VERSI     "1.7.8"
 #define SAMPLES   2944
 #define AUDIO_LEN (SAMPLES * 4)
 #define MAX_JPEG  (256 * 1024)
@@ -38,7 +38,8 @@ static int back = 1, port = 8000, channel;
 static char ip[64] = "127.0.0.1";
 static char query[64], last[64];
 static int count, at_end;
-static int subtitle, seek_sub, pill_y = 252;
+static int subtitle, sub_en, seek_sub, pill_y = 252;
+static int volume = 10, vol_show;    /* 0..10, sisa frame indikator */
 static int start_at, hemat, hemat_awal, otomatis = 1;
 static int lompat = 10, tidur;       /* detik, menit */
 static u64 tidur_habis;
@@ -58,9 +59,12 @@ struct err_mgr { struct jpeg_error_mgr pub; jmp_buf jump; };
 static void on_jpeg_error(j_common_ptr c) { longjmp(((struct err_mgr *)c->err)->jump, 1); }
 
 static void overlay(int index, int frames, int paused);
+static void save_settings(void);
 static void seek_anim(void);
 static unsigned int seek_len;          /* gambar terakhir, ditahan saat melompat */
 static int seek_dir, seek_tick, seek_idx;
+
+static void volume_box(void);
 
 static void show_frame(unsigned char *data, int len, int index, int frames, int paused) {
     struct jpeg_decompress_struct d;
@@ -91,6 +95,7 @@ static void show_frame(unsigned char *data, int len, int index, int frames, int 
         jpeg_finish_decompress(&d);
         if (frames >= 0) overlay(index, frames, paused);
         else if (frames == -2) seek_anim();
+        if (vol_show > 0) volume_box();
         sceDisplayWaitVblankStart();
         sceDisplaySetFrameBuf(vram[back], 512, PSP_DISPLAY_PIXEL_FORMAT_8888,
                               PSP_DISPLAY_SETBUF_IMMEDIATE);
@@ -335,6 +340,42 @@ static void message(const char *m) {
 }
 
 static int got;
+
+/* server belum jalan: tampilkan petunjuk dan coba terus. 1 = tersambung, 0 = batal */
+static int wait_server(void) {
+    SceCtrlData pad;
+    unsigned int hit;
+    int i, s;
+    while (running) {
+        begin("");
+        rect(30, 74, 420, 112, CARD);
+        text(44, 88, ACC, _(NO_SERVER));
+        text(44, 116, WHITE, _(TYPE_CMD));
+        text(44, 138, GREY, _(AUTO_CONN));
+        pill_y = 164;
+        pill(pill(44, "X", _(RETRY)), "O", _(CANCEL));
+        pill_y = 252;
+        flip();
+        for (i = 0; i < 40 && running; i++) {          /* ulang tiap 2 detik */
+            sceCtrlPeekBufferPositive(&pad, 1);
+            hit = pad.Buttons & ~held;
+            held = pad.Buttons;
+            if (hit & PSP_CTRL_CIRCLE) return 0;
+            if (hit & PSP_CTRL_CROSS) break;
+            sceKernelDelayThread(50 * 1000);
+        }
+        s = request("C versi\n");
+        if (s >= 0) {
+            char cmd[16], reply[64];
+            sceNetInetClose(s);
+            sprintf(cmd, "C bahasa %d\n", lang);
+            s = request(cmd);
+            if (s >= 0) { recv_all(s, reply, 64); sceNetInetClose(s); }
+            return 1;
+        }
+    }
+    return 0;
+}
 static void fill(int x, int y, int w, int h, unsigned int col);
 
 /* terima tanpa memblokir, sambil menampilkan kemajuan */
@@ -382,6 +423,17 @@ static void arrow(int x, int y, int dir, unsigned int col) {
     }
 }
 
+static void volume_box(void) {
+    char t[48];
+    pspDebugScreenSetBase((u32 *)vram[back]);
+    pspDebugScreenEnableBackColor(0);
+    rect(160, 36, 160, 40, CARD);
+    sprintf(t, "%s %d%%", _(VOLUME), volume * 10);
+    text(240 - width(t) / 2, 44, WHITE, t);
+    fill(176, 63, 128, 4, GREY);
+    fill(176, 63, 128 * volume / 10, 4, ACC);
+}
+
 static void seek_anim(void) {
     char t[16];
     int i, p = (seek_tick / 2) % 3;
@@ -394,7 +446,7 @@ static void seek_anim(void) {
         else rect(214 + i * 20, 116, 10, 10, col);
     }
     if (seek_dir) sprintf(t, "%c%ds", seek_dir > 0 ? '+' : '-', lompat);
-    else if (seek_sub) sprintf(t, "Sub %s", subtitle ? "ON" : "OFF");
+    else if (seek_sub) sprintf(t, "Sub %s", subtitle ? (sub_en ? "EN" : "ID") : "OFF");
     else sprintf(t, "%s", hemat ? _(SAVER) : _(NORMAL));
     text(240 - width(t) / 2, 137, WHITE, t);
     icon(220, 160, 1, _(CANCEL));
@@ -433,7 +485,7 @@ static void overlay(int index, int frames, int paused) {
     sprintf(t, "%ds >", lompat);
     text(348, 239, GREY, t);
     button(&BTN_SELECT, 186, 200);
-    text(218, 206, GREY, subtitle ? "Sub ON" : "Sub OFF");
+    text(218, 206, GREY, subtitle ? (sub_en ? "Sub EN" : "Sub ID") : "Sub OFF");
     button(&BTN_SQUARE, 312, 200);
     text(334, 206, GREY, hemat ? _(SAVER) : _(NORMAL));
     pill_y = 250;
@@ -451,9 +503,13 @@ static int play(int index) {
 
     seek_idx = index;
     if (!seek_len) notice(_(LOADING), name[index]);
-    sprintf(cmd, "P %d %d %d\n", index, start_at, hemat | subtitle * 2);
+    sprintf(cmd, "P %d %d %d\n", index, start_at, hemat | subtitle * 2 | sub_en * 4);
     s = request(cmd);
-    if (s < 0) { seek_len = 0; message(_(NO_SERVER)); return -1; }
+    if (s < 0) {                      /* daftar di server hilang, muat ulang */
+        seek_len = 0;
+        if (wait_server()) count = at_end = 0;
+        return -1;
+    }
     sceCtrlPeekBufferPositive(&pad, 1);
     held = pad.Buttons;
     got = 0;
@@ -476,6 +532,12 @@ static int play(int index) {
             if (shown) seek_len = shown;
             next = index;                     /* putar ulang dari posisi baru */
             break;
+        }
+        if (hit & (PSP_CTRL_UP | PSP_CTRL_DOWN)) {
+            volume += (hit & PSP_CTRL_UP) ? 1 : -1;
+            volume = volume < 0 ? 0 : volume > 10 ? 10 : volume;
+            vol_show = 30;
+            if (paused) show_frame(jpg, shown, index, frames, 1);
         }
         if (hit & PSP_CTRL_SELECT) {
             subtitle = !subtitle;
@@ -512,7 +574,7 @@ static int play(int index) {
             break;
         }
         if (len == 0) {                       /* video habis: lanjut otomatis */
-            if (frames && otomatis) next = index + 1;
+            if (frames && (otomatis || !strcmp(last, "@q"))) next = index + 1;
             break;
         }
         if (len > MAX_JPEG) break;
@@ -522,11 +584,14 @@ static int play(int index) {
         frames++;
         show_frame(jpg, len, index, show ? frames : -1, 0);
         if (show) show--;
-        sceAudioOutputPannedBlocking(channel, PSP_AUDIO_VOLUME_MAX,
-                                     PSP_AUDIO_VOLUME_MAX, audio[ab]);
+        if (vol_show) vol_show--;
+        sceAudioOutputPannedBlocking(channel, PSP_AUDIO_VOLUME_MAX / 10 * volume,
+                                     PSP_AUDIO_VOLUME_MAX / 10 * volume, audio[ab]);
         ab ^= 1;
     }
     sceNetInetClose(s);
+    vol_show = 0;
+    save_settings();
     if (next != index) seek_len = 0;
     if (frames && seconds(dur[index])) {
         now = start_at + (int)((long long)frames * SAMPLES / 44100);
@@ -570,7 +635,12 @@ static void fetch(void) {
     if (at_end || count >= MAX_ITEMS) return;
     sprintf(cmd, "S %d %s\n", count, last);
     s = request(cmd);
-    if (s < 0) { message(_(NO_SERVER)); return; }
+    if (s < 0) {
+        if (!wait_server()) return;
+        count = at_end = 0;             /* server baru: ambil dari awal */
+        sprintf(cmd, "S 0 %s\n", last);
+        if ((s = request(cmd)) < 0) return;
+    }
     got = 0;
     if (recv_wait(s, &n, 1)) {
         if (n == 0) at_end = 1;
@@ -626,6 +696,7 @@ static void wrap(int x, int y, int w, int lines, unsigned int col, const char *s
     char line[200];
     while (*s && lines--) {
         int len = 0;
+        while (*s == ' ') s++;
         while (*s) {
             const char *p = s;
             next_cp(&p);
@@ -651,6 +722,28 @@ static void download(int index) {
     message(r == 1 ? _(DL_START) : r == 0 ? _(DL_REMOVED) : r == 3 ? _(DL_BUSY) : _(FAILED));
 }
 
+static void queue(int index) {
+    char cmd[16];
+    unsigned char r = 2;
+    int s;
+    sprintf(cmd, "Q %d\n", index);
+    s = request(cmd);
+    if (s >= 0) { got = 0; recv_wait(s, &r, 1); sceNetInetClose(s); }
+    message(r == 1 ? _(Q_ADD) : r == 0 ? _(Q_DEL) : _(FAILED));
+}
+
+/* 1 jika X ditahan setengah detik */
+static int long_press(void) {
+    SceCtrlData pad;
+    int i;
+    for (i = 0; i < 25; i++) {
+        sceCtrlPeekBufferPositive(&pad, 1);
+        if (!(pad.Buttons & PSP_CTRL_CROSS)) return 0;
+        sceKernelDelayThread(20 * 1000);
+    }
+    return 1;
+}
+
 static void results(void) {
     int sel = 0, i, x;
     int home = !strcmp(last, "@home");
@@ -663,7 +756,7 @@ static void results(void) {
         glide(6 + (i_sel % 2) * 236, top + (i_sel / 2) * step - 2);
         begin(home ? 0 : !strcmp(last, "@fav") ? _(FAVORITES) : !strcmp(last, "@his") ? _(HISTORY)
                   : !strcmp(last, "@res") ? _(CONTINUE_W) : !strcmp(last, "@off") ? _(OFFLINE)
-                  : !strcmp(last, "@ch") ? _(CHANNEL) : last);
+                  : !strcmp(last, "@ch") ? _(CHANNEL) : !strcmp(last, "@q") ? _(QUEUE) : last);
         rect(ax, ay, 232, 58, ACC);
         for (i = 0; i < n && base + i < count; i++) {
             int cx = 8 + (i % 2) * 236, cy = top + (i / 2) * step;
@@ -678,6 +771,7 @@ static void results(void) {
         else pill(x, "O", _(BACK));
         pill_y = 232;
         pill(pill(8, "/\\", _(CHANNEL)), "SELECT", !strcmp(last, "@off") ? _(DELETE) : _(DOWNLOAD));
+        text(472 - width(_(HOLD_X)), 238, GREY, _(HOLD_X));
         pill_y = 252;
         flip();
         k = input();
@@ -704,6 +798,11 @@ static void results(void) {
             if (sel >= count) sel = count - 1;
         }
         if (k & PSP_CTRL_SQUARE) favorite(sel);
+        if ((k & PSP_CTRL_CROSS) && long_press()) {
+            queue(sel);
+            if (!strcmp(last, "@q")) { count = at_end = 0; fetch(); sel = 0; }
+            continue;
+        }
         if (k & PSP_CTRL_CROSS) {
             int v = sel;
             start_at = resume_at(sel);
@@ -824,7 +923,7 @@ static void keyboard(void) {
 
 static void save_settings(void) {
     FILE *f = fopen("setting.txt", "w");
-    if (f) { fprintf(f, "%d %d %d %d %d\n", hemat_awal, otomatis, lompat, tema, lang); fclose(f); }
+    if (f) { fprintf(f, "%d %d %d %d %d %d %d\n", hemat_awal, otomatis, lompat, tema, lang, volume, sub_en); fclose(f); }
 }
 
 /* balasan server (bahasa Indonesia) -> bahasa terpilih */
@@ -865,10 +964,10 @@ static void menu(const char *head, const char **item, int n, int sel) {
     int i;
     begin(head);
     for (i = 0; i < n; i++) {
-        int y = 38 + i * 21;
-        if (i == sel) rect(17, y - 2, 446, 23, ACC);
-        rect(20, y, 440, 19, CARD);
-        text(34, y + 6, WHITE, item[i]);
+        int step = n > 10 ? 19 : 21, y = 38 + i * step;
+        if (i == sel) rect(17, y - 2, 446, step + 2, ACC);
+        rect(20, y, 440, step - 2, CARD);
+        text(34, y + (step > 19 ? 6 : 5), WHITE, item[i]);
     }
     fill(0, 248, 480, 24, CARD);
     icon(20, 260, 0, _(SELECT_));
@@ -935,8 +1034,8 @@ static void send_lang(void) {
 
 static void settings(void) {
     static const int colors[4] = { T_BLUE, T_RED, T_GREEN, T_PURPLE };
-    char language[96], quality[96], autoplay[96], skip[96], timer[96], theme[96], about_[96], reply[128];
-    const char *item[10];
+    char language[96], quality[96], autoplay[96], skip[96], timer[96], theme[96], sublang[96], about_[96], reply[128];
+    const char *item[11];
     int sel = 0;
     while (running) {
         unsigned int k;
@@ -947,16 +1046,17 @@ static void settings(void) {
         if (tidur) sprintf(timer, "%s: %d %s", _(SLEEP), tidur, _(MINUTES));
         else sprintf(timer, "%s: %s", _(SLEEP), _(OFF));
         sprintf(theme, "%s: %s", _(THEME), TR[colors[tema]][lang]);
+        sprintf(sublang, "%s: %s", _(SUB_LANG), sub_en ? "English" : "Indonesia");
         sprintf(about_, "%s (%s " VERSI ")", _(ABOUT), _(VERSION));
         item[0] = language; item[1] = _(ACCOUNT); item[2] = quality; item[3] = autoplay;
         item[4] = skip; item[5] = timer; item[6] = theme; item[7] = _(CLEAR_HISTORY);
-        item[8] = _(UPDATE); item[9] = about_;
-        menu(0, item, 10, sel);
+        item[8] = _(UPDATE); item[9] = sublang; item[10] = about_;
+        menu(0, item, 11, sel);
         flip();
         k = key();
         if (switch_tab(k)) return;
-        if (k & PSP_CTRL_UP) sel = (sel + 9) % 10;
-        if (k & PSP_CTRL_DOWN) sel = (sel + 1) % 10;
+        if (k & PSP_CTRL_UP) sel = (sel + 10) % 11;
+        if (k & PSP_CTRL_DOWN) sel = (sel + 1) % 11;
         if (k & PSP_CTRL_CROSS) {
             if (sel == 0) { lang = (lang + 1) % LANG_COUNT; save_settings(); send_lang(); }
             else if (sel == 1) akun();
@@ -979,6 +1079,7 @@ static void settings(void) {
             else if (sel == 8) {
                 if (confirm(_(Q_UPDATE))) { ask("update", reply); message(reply); }
             }
+            else if (sel == 9) { sub_en = !sub_en; save_settings(); }
             else about();
         }
         if (k & PSP_CTRL_CIRCLE) { tab = 0; return; }
@@ -1007,7 +1108,7 @@ static void library(void) {
             }
             text(x + 73 - width(title[i]) / 2, y + 76, WHITE, title[i]);
         }
-        pill(pill(pill(pill(8, "X", _(SELECT_)), "L/R", "Tab"), "START", _(EXIT)), "/\\", _(OFFLINE));
+        pill(pill(pill(pill(pill(8, "X", _(SELECT_)), "L/R", "Tab"), "START", _(EXIT)), "/\\", _(OFFLINE)), "SELECT", _(QUEUE));
         flip();
         k = input();
         if (switch_tab(k)) return;
@@ -1017,6 +1118,7 @@ static void library(void) {
         if (k & PSP_CTRL_CROSS) { strcpy(query, find[sel]); search(); query[0] = 0; }
         if (k & PSP_CTRL_CIRCLE) tab = 0;
         if (k & PSP_CTRL_TRIANGLE) { strcpy(query, "@off"); search(); query[0] = 0; }
+        if (k & PSP_CTRL_SELECT) { strcpy(query, "@q"); search(); query[0] = 0; }
         if (k & PSP_CTRL_START) running = 0;
     }
 }
@@ -1083,10 +1185,11 @@ int main(void) {
     if (f) { fscanf(f, "%63s %d", ip, &port); fclose(f); }
 
     f = fopen("setting.txt", "r");
-    if (f) { if (fscanf(f, "%d %d %d %d %d", &hemat_awal, &otomatis, &lompat, &tema, &lang) < 2) { hemat_awal = 0; otomatis = 1; }
+    if (f) { if (fscanf(f, "%d %d %d %d %d %d %d", &hemat_awal, &otomatis, &lompat, &tema, &lang, &volume, &sub_en) < 2) { hemat_awal = 0; otomatis = 1; }
         if (lompat != 30 && lompat != 60) lompat = 10;
         if (tema < 0 || tema > 3) tema = 0;
         if (lang < 0 || lang >= LANG_COUNT) lang = LANG_EN;
+        if (volume < 0 || volume > 10) volume = 10;
         ACC = tema_warna[tema]; fclose(f); }
 
     channel = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, SAMPLES, PSP_AUDIO_FORMAT_STEREO);

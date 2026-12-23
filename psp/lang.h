@@ -110,6 +110,14 @@ X(DL_BUSY, "Still downloading", "Masih diunduh", "Ещё загружается"
 X(FAILED, "Failed", "Gagal", "Ошибка", "Fehlgeschlagen", "失敗しました") \
 X(OFFLINE, "Offline", "Offline", "Офлайн", "Offline", "オフライン") \
 X(CHANNEL, "Channel", "Channel", "Канал", "Kanal", "チャンネル") \
+X(QUEUE, "Queue", "Antrean", "Очередь", "Playlist", "キュー") \
+X(Q_ADD, "Added to queue", "Masuk antrean", "Добавлено в очередь", "Zur Playlist hinzugefügt", "キューに追加しました") \
+X(Q_DEL, "Removed from queue", "Dihapus dari antrean", "Удалено из очереди", "Aus Playlist entfernt", "キューから削除しました") \
+X(HOLD_X, "Hold X: Queue", "Tahan X: Antrean", "Держать X: очередь", "X halten: Playlist", "X長押し:キュー") \
+X(SUB_LANG, "Subtitle language", "Bahasa subtitle", "Язык субтитров", "Untertitelsprache", "字幕の言語") \
+X(VOLUME, "Volume", "Volume", "Громкость", "Lautstärke", "音量") \
+X(TYPE_CMD, "Type youpocket in Termux.", "Ketik youpocket di Termux.", "Введите youpocket в Termux.", "youpocket in Termux eingeben.", "Termuxでyoupocketと入力") \
+X(AUTO_CONN, "Connecting automatically...", "Menyambung otomatis...", "Подключение...", "Verbinde automatisch...", "自動で接続中...") \
 X(R_NO_REPLY, "No reply from server", "Tidak ada balasan dari server", "Сервер не отвечает", "Keine Antwort vom Server", "サーバーから応答なし")
 
 #define X_ID(id, en, in, ru, de, ja) T_##id,
