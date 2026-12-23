@@ -21,7 +21,7 @@ Proyek hobi, tidak resmi, dan tidak berafiliasi dengan YouTube.
 
 ## ✨ Fitur
 - 🔍 Cari video, thumbnail bertambah saat digulir
-- ⏯️ Pause, maju/mundur 10 detik, video berikut/sebelumnya
+- ⏯️ Pause, maju/mundur 10/30/60 detik, video berikut/sebelumnya
 - ⭐ Favorit dan riwayat
 - 🔋 Mode Hemat
 
@@ -53,7 +53,7 @@ bash pasang.sh
 | □ | Favorit | Normal / Hemat |
 | △ | - | Tampilkan panel |
 | L / R | Lompat 5 | Video sebelum / berikut |
-| ◀ ▶ | - | Mundur / maju 10 detik |
+| ◀ ▶ | - | Mundur / maju 10/30/60 detik |
 
 **Keyboard:** ✕ ketik, □ hapus, △ spasi, START cari, ○ beranda.
 

@@ -16,11 +16,11 @@
 #include <setjmp.h>
 #include <jpeglib.h>
 
-PSP_MODULE_INFO("YouPocket", 0, 1, 3);
+PSP_MODULE_INFO("YouPocket", 0, 1, 4);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
-#define VERSI     "1.3"
+#define VERSI     "1.4"
 #define SAMPLES   2944
 #define AUDIO_LEN (SAMPLES * 4)
 #define MAX_JPEG  (256 * 1024)
@@ -35,6 +35,8 @@ static char ip[64] = "127.0.0.1";
 static char query[64], last[64];
 static int count, at_end;
 static int start_at, hemat, hemat_awal, otomatis = 1;
+static int lompat = 10, tidur;       /* detik, menit */
+static u64 tidur_habis;
 static unsigned int held = 0xFFFFFFFF;
 
 static int exit_cb(int a, int b, void *c) { running = 0; return 0; }
@@ -282,8 +284,10 @@ static void overlay(int index, int frames, int paused) {
 
     text(160, 253, GREY, "L");
     text(305, 253, GREY, "R");
-    text(90, 241, GREY, "< 10s");
-    text(330, 241, GREY, "10s >");
+    sprintf(t, "< %ds", lompat);
+    text(90, 241, GREY, t);
+    sprintf(t, "%ds >", lompat);
+    text(330, 241, GREY, t);
     text(330, 221, GREY, hemat ? "[]:Hemat" : "[]:Normal");
     text(16, 253, GREY, paused ? "X: Play" : "X: Pause");
     text(394, 253, GREY, "O: Kembali");
@@ -309,9 +313,13 @@ static int play(int index) {
         hit = pad.Buttons & ~held;
         held = pad.Buttons;
         if (hit & PSP_CTRL_CIRCLE) { stopped = 1; break; }
+        if (tidur_habis && sceKernelGetSystemTimeWide() >= tidur_habis) {
+            tidur = 0; tidur_habis = 0; stopped = 1; next = -1;
+            break;
+        }
         now = start_at + (int)((long long)frames * SAMPLES / 44100);
         if ((hit & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) && seconds(dur[index])) {
-            now += (hit & PSP_CTRL_RIGHT) ? 10 : -10;
+            now += (hit & PSP_CTRL_RIGHT) ? lompat : -lompat;
             if (now > seconds(dur[index]) - 5) now = seconds(dur[index]) - 5;
             start_at = now > 0 ? now : 0;
             next = index;                     /* putar ulang dari posisi baru */
@@ -520,7 +528,7 @@ static void keyboard(void) {
 
 static void save_settings(void) {
     FILE *f = fopen("setting.txt", "w");
-    if (f) { fprintf(f, "%d %d\n", hemat_awal, otomatis); fclose(f); }
+    if (f) { fprintf(f, "%d %d %d\n", hemat_awal, otomatis, lompat); fclose(f); }
 }
 
 /* kirim perintah akun/versi, balasan teks 64 byte */
@@ -541,10 +549,10 @@ static void menu(const char *head, const char **item, int n, int sel) {
     int i;
     begin(head);
     for (i = 0; i < n; i++) {
-        int y = 44 + i * 38;
-        if (i == sel) rect(17, y - 3, 446, 36, ACC);
-        rect(20, y, 440, 30, CARD);
-        text(34, y + 11, WHITE, item[i]);
+        int y = 38 + i * 29;
+        if (i == sel) rect(17, y - 2, 446, 29, ACC);
+        rect(20, y, 440, 25, CARD);
+        text(34, y + 9, WHITE, item[i]);
     }
     fill(0, 248, 480, 24, CARD);
     icon(20, 260, 0, "Pilih");
@@ -599,22 +607,38 @@ static void about(void) {
 }
 
 static void settings(void) {
-    char quality[48], autoplay[48];
-    const char *item[4] = { "Akun", quality, autoplay, "Tentang (versi " VERSI ")" };
+    char quality[48], autoplay[48], skip[48], timer[48], reply[64];
+    const char *item[7] = { "Akun", quality, autoplay, skip, timer, "Hapus riwayat",
+                            "Tentang (versi " VERSI ")" };
     int sel = 0;
     while (running) {
         unsigned int k;
         sprintf(quality, "Kualitas awal: %s", hemat_awal ? "Hemat" : "Normal");
         sprintf(autoplay, "Putar otomatis: %s", otomatis ? "Nyala" : "Mati");
-        menu("Pengaturan", item, 4, sel);
+        sprintf(skip, "Lompat maju/mundur: %d detik", lompat);
+        if (tidur) sprintf(timer, "Timer tidur: %d menit", tidur);
+        else strcpy(timer, "Timer tidur: Mati");
+        menu("Pengaturan", item, 7, sel);
         flip();
         k = key();
-        if (k & PSP_CTRL_UP) sel = (sel + 3) % 4;
-        if (k & PSP_CTRL_DOWN) sel = (sel + 1) % 4;
+        if (k & PSP_CTRL_UP) sel = (sel + 6) % 7;
+        if (k & PSP_CTRL_DOWN) sel = (sel + 1) % 7;
         if (k & PSP_CTRL_CROSS) {
             if (sel == 0) akun();
             else if (sel == 1) { hemat_awal = !hemat_awal; save_settings(); }
             else if (sel == 2) { otomatis = !otomatis; save_settings(); }
+            else if (sel == 3) { lompat = lompat == 10 ? 30 : lompat == 30 ? 60 : 10; save_settings(); }
+            else if (sel == 4) {
+                tidur = tidur == 0 ? 15 : tidur == 15 ? 30 : tidur == 30 ? 60 : 0;
+                tidur_habis = tidur ? sceKernelGetSystemTimeWide() + (u64)tidur * 60 * 1000000 : 0;
+            }
+            else if (sel == 5) {
+                if (confirm("Hapus semua riwayat?")) {
+                    ask("riwayat", reply);
+                    if (!strcmp(last, "@his")) count = 0;
+                    message(reply);
+                }
+            }
             else about();
         }
         if (k & PSP_CTRL_CIRCLE) return;
@@ -695,7 +719,8 @@ int main(void) {
     if (f) { fscanf(f, "%63s %d", ip, &port); fclose(f); }
 
     f = fopen("setting.txt", "r");
-    if (f) { if (fscanf(f, "%d %d", &hemat_awal, &otomatis) != 2) { hemat_awal = 0; otomatis = 1; } fclose(f); }
+    if (f) { if (fscanf(f, "%d %d %d", &hemat_awal, &otomatis, &lompat) < 2) { hemat_awal = 0; otomatis = 1; }
+        if (lompat != 30 && lompat != 60) lompat = 10; fclose(f); }
 
     channel = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, SAMPLES, PSP_AUDIO_FORMAT_STEREO);
     { int i; for (i = 0; i <= 20; i += 2) { splash(i, "Memulai..."); sceKernelDelayThread(40 * 1000); } }

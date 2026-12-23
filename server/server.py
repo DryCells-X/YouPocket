@@ -10,7 +10,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
-VERSI = "1.3"
+VERSI = "1.4"
 PORT = 8000
 PAGE = 5
 FPS = 15
@@ -72,6 +72,13 @@ def cookie_login(path):
 
 
 def account(action):
+    global query, entries
+    if action == "riwayat":
+        with lock:
+            store("@his", [])
+            if query == "@his":
+                query, entries = None, []
+        return "Riwayat sudah dihapus."
     if action == "cek":
         if not os.path.isfile(COOKIES):
             return "Belum ada cookies."
