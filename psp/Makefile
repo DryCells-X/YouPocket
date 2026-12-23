@@ -5,6 +5,8 @@ BUILD_PRX = 1
 PSP_FW_VERSION = 600
 LIBS = -ljpeg -lpspaudio -lpsputility -lpspnet_inet -lpspnet_apctl -lpspnet
 EXTRA_TARGETS = EBOOT.PBP
-PSP_EBOOT_TITLE = PSPTube
 PSPSDK = $(shell psp-config --pspsdk-path)
+PSP_EBOOT_TITLE = PSPTube
+PSP_EBOOT_ICON = ICON0.PNG
+PSP_EBOOT_PIC1 = PIC1.PNG
 include $(PSPSDK)/lib/build.mak
