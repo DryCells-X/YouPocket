@@ -17,12 +17,13 @@
 #include <jpeglib.h>
 #include "lang.h"
 #include "font.h"
+#include "images.h"
 
 PSP_MODULE_INFO("YouPocket", 0, 1, 4);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
-#define VERSI     "1.6.0"
+#define VERSI     "1.7.0"
 #define SAMPLES   2944
 #define AUDIO_LEN (SAMPLES * 4)
 #define MAX_JPEG  (256 * 1024)
@@ -55,6 +56,9 @@ struct err_mgr { struct jpeg_error_mgr pub; jmp_buf jump; };
 static void on_jpeg_error(j_common_ptr c) { longjmp(((struct err_mgr *)c->err)->jump, 1); }
 
 static void overlay(int index, int frames, int paused);
+static void seek_anim(void);
+static unsigned int seek_len;          /* gambar terakhir, ditahan saat melompat */
+static int seek_dir, seek_tick, seek_idx;
 
 static void show_frame(unsigned char *data, int len, int index, int frames, int paused) {
     struct jpeg_decompress_struct d;
@@ -84,6 +88,7 @@ static void show_frame(unsigned char *data, int len, int index, int frames, int 
         }
         jpeg_finish_decompress(&d);
         if (frames >= 0) overlay(index, frames, paused);
+        else if (frames == -2) seek_anim();
         sceDisplayWaitVblankStart();
         sceDisplaySetFrameBuf(vram[back], 512, PSP_DISPLAY_PIXEL_FORMAT_8888,
                               PSP_DISPLAY_SETBUF_IMMEDIATE);
@@ -205,29 +210,34 @@ static void text(int x, int y, unsigned int c, const char *s) {
 }
 
 /* ikon tombol: 0 silang, 1 bulat, 2 kotak, 3 segitiga */
-static void icon(int x, int y, int type, const char *label) {
-    static const unsigned int col[4] = { 0xFFEEAA77u, 0xFF6666FFu, 0xFFCC88EEu, 0xFF99DD55u };
-    int i, j;
-    for (j = -8; j <= 8; j++)
-        for (i = -8; i <= 8; i++) {
-            int d = i * i + j * j, ai = i < 0 ? -i : i, aj = j < 0 ? -j : j, on;
-            if (d > 68) continue;
-            if (type == 0) on = ai <= 4 && (ai - aj) * (ai - aj) <= 1;
-            else if (type == 1) on = d >= 14 && d <= 27;
-            else if (type == 2) on = (ai == 4 && aj <= 4) || (aj == 4 && ai <= 4);
-            else on = (j == 3 && ai <= 5) || (j >= -5 && j <= 3 && ai == (j + 5) * 5 / 8);
-            vram[back][(y + j) * 512 + x + i] = on ? col[type] : CARD;
+static void draw(const Image_ *m, int x, int y) {
+    int i, j, k;
+    for (j = 0; j < m->h; j++)
+        for (i = 0; i < m->w; i++) {
+            unsigned int s = m->p[j * m->w + i], a = s >> 24, *d, out = 0xFF000000u;
+            if (!a) continue;
+            d = &vram[back][(y + j) * 512 + x + i];
+            for (k = 0; k < 24; k += 8)
+                out |= ((((s >> k) & 255) * a + ((*d >> k) & 255) * (255 - a)) / 255) << k;
+            *d = out;
         }
-    text(x + 12, y - 3, WHITE, label);
 }
 
-/* logo: saku dengan tombol putar */
+/* tombol gelap diberi alas terang supaya terlihat */
+static int button(const Image_ *m, int x, int y) {
+    if (m->w > 18) rect(x - 1, y - 1, m->w + 2, m->h + 2, 0xFFAA9999u);
+    draw(m, x, y);
+    return x + m->w + 3;
+}
+
+static void icon(int x, int y, int type, const char *label) {
+    const Image_ *m[4] = { &BTN_X, &BTN_O, &BTN_SQUARE, &BTN_TRIANGLE };
+    draw(m[type], x - 9, y - 9);
+    text(x + 13, y - 3, WHITE, label);
+}
+
 static void logo(int x, int y, int s) {
-    int j;
-    rect(x, y, 12 * s, 10 * s, ACC);
-    fill(x + 2 * s, y + 2 * s, 8 * s, s, WHITE);
-    for (j = 0; j < 5 * s; j++)
-        fill(x + 4 * s, y + 4 * s + j, 1 + (j < 5 * s / 2 ? j : 5 * s - 1 - j) * 3 / 2, 1, WHITE);
+    draw(s > 2 ? &LOGO_BIG : &LOGO_SMALL, x, y);
 }
 
 /* sub == 0 berarti tampilkan tab */
@@ -246,21 +256,29 @@ static void begin(const char *sub) {
         text(126, 11, GREY, sub);
         return;
     }
-    for (i = 0, x = 48; i < 4; i++) {
-        const char *s = TR[names[i]][lang];
-        if (i == tab) rect(x - 8, 5, width(s) + 16, 20, ACC);
-        text(x, 11, i == tab ? WHITE : GREY, s);
-        x += width(s) + 24;
+    {
+        const Image_ *img[4] = { &TAB_HOME, &TAB_SEARCH, &TAB_LIBRARY, &TAB_SETTINGS };
+        int total = 0;
+        for (i = 0; i < 4; i++) total += width(TR[names[i]][lang]) + 34;
+        for (i = 0, x = 46; i < 4; i++) {
+            const char *s = TR[names[i]][lang];
+            int label = total <= 430 || i == tab, w = 16 + (label ? width(s) + 4 : 0);
+            if (i == tab) rect(x - 6, 5, w + 12, 20, ACC);
+            draw(img[i], x, 7);
+            if (label) text(x + 20, 11, i == tab ? WHITE : GREY, s);
+            x += w + 18;
+        }
     }
 }
 
 /* tombol berbentuk pil, mengembalikan posisi berikutnya */
 static int pill(int x, const char *key_name, const char *label) {
-    int w = width(key_name) + 8;
-    rect(x, 255, w, 14, GREY);
-    text(x + 4, 258, 0xFF201010u, key_name);
-    text(x + w + 4, 258, WHITE, label);
-    return x + w + width(label) + 14;
+    if (!strcmp(key_name, "L/R")) x = button(&BTN_R, button(&BTN_L, x, 252), 252);
+    else x = button(!strcmp(key_name, "X") ? &BTN_X : !strcmp(key_name, "O") ? &BTN_O :
+                    !strcmp(key_name, "[]") ? &BTN_SQUARE : !strcmp(key_name, "START") ? &BTN_START :
+                    &BTN_TRIANGLE, x, 252);
+    text(x + 1, 258, WHITE, label);
+    return x + width(label) + 12;
 }
 
 /* geser sorotan sedikit demi sedikit ke tujuan */
@@ -324,7 +342,9 @@ static int recv_wait(int s, void *buf, int len) {
         if (n == 0) return 0;
         sceCtrlPeekBufferPositive(&pad, 1);
         if (pad.Buttons & PSP_CTRL_CIRCLE) return 0;
-        if (idle % 4 == 0) {
+        if (seek_len) {
+            if (idle % 2 == 0) { seek_tick = idle; show_frame(jpg, seek_len, seek_idx, -2, 0); }
+        } else if (idle % 4 == 0) {
             begin("");
             rect(90, 96, 300, 76, CARD);
             sprintf(info, _(LOADING_N), idle / 20);
@@ -356,6 +376,23 @@ static void arrow(int x, int y, int dir, unsigned int col) {
     }
 }
 
+static void seek_anim(void) {
+    char t[16];
+    int i, p = (seek_tick / 2) % 3;
+    pspDebugScreenSetBase((u32 *)vram[back]);
+    pspDebugScreenEnableBackColor(0);
+    rect(180, 100, 120, 72, CARD);
+    for (i = 0; i < 3; i++) {
+        unsigned int col = i == (seek_dir < 0 ? 2 - p : p) ? ACC : GREY;
+        if (seek_dir) arrow(215 + i * 20, 112, seek_dir, col);
+        else rect(214 + i * 20, 116, 10, 10, col);
+    }
+    if (seek_dir) sprintf(t, "%c%ds", seek_dir > 0 ? '+' : '-', lompat);
+    else sprintf(t, "%s", hemat ? _(SAVER) : _(NORMAL));
+    text(240 - width(t) / 2, 137, WHITE, t);
+    icon(220, 160, 1, _(CANCEL));
+}
+
 static int seconds(const char *s) {
     int m = 0, d = 0;
     return sscanf(s, "%d:%d", &m, &d) == 2 ? m * 60 + d : 0;
@@ -383,18 +420,16 @@ static void overlay(int index, int frames, int paused) {
     else { fill(233, 234, 5, 16, WHITE); fill(242, 234, 5, 16, WHITE); }
     arrow(280, 233, 1, WHITE); fill(291, 233, 3, 17, WHITE);       /* next */
 
-    text(160, 253, GREY, "L");
-    text(305, 253, GREY, "R");
+    button(&BTN_L, 146, 233);
+    button(&BTN_R, 306, 233);
     sprintf(t, "< %ds", lompat);
-    text(90, 241, GREY, t);
+    text(90, 239, GREY, t);
     sprintf(t, "%ds >", lompat);
-    text(330, 241, GREY, t);
-    sprintf(t, "[]:%s", hemat ? _(SAVER) : _(NORMAL));
-    text(320, 221, GREY, t);
-    sprintf(t, "X: %s", paused ? _(PLAY) : _(PAUSE));
-    text(16, 253, GREY, t);
-    sprintf(t, "O: %s", _(BACK));
-    text(380, 253, GREY, t);
+    text(348, 239, GREY, t);
+    button(&BTN_SQUARE, 312, 213);
+    text(334, 221, GREY, hemat ? _(SAVER) : _(NORMAL));
+    pill(16, "X", paused ? _(PLAY) : _(PAUSE));
+    pill(372, "O", _(BACK));
 }
 
 /* hasil: nomor video berikutnya, atau -1 untuk kembali ke daftar */
@@ -404,10 +439,11 @@ static int play(int index) {
     int now, s, ab = 0, frames = 0, paused = 0, show = 45, next = -1, stopped = 0;
     unsigned int len = 0, shown = 0;
 
-    notice(_(LOADING), name[index]);
+    seek_idx = index;
+    if (!seek_len) notice(_(LOADING), name[index]);
     sprintf(cmd, "P %d %d %d\n", index, start_at, hemat);
     s = request(cmd);
-    if (s < 0) { message(_(NO_SERVER)); return -1; }
+    if (s < 0) { seek_len = 0; message(_(NO_SERVER)); return -1; }
     sceCtrlPeekBufferPositive(&pad, 1);
     held = pad.Buttons;
     got = 0;
@@ -426,11 +462,15 @@ static int play(int index) {
             now += (hit & PSP_CTRL_RIGHT) ? lompat : -lompat;
             if (now > seconds(dur[index]) - 5) now = seconds(dur[index]) - 5;
             start_at = now > 0 ? now : 0;
+            seek_dir = (hit & PSP_CTRL_RIGHT) ? 1 : -1;
+            if (shown) seek_len = shown;
             next = index;                     /* putar ulang dari posisi baru */
             break;
         }
         if (hit & PSP_CTRL_SQUARE) {
             hemat = !hemat;
+            seek_dir = 0;
+            if (shown) seek_len = shown;
             start_at = seconds(dur[index]) ? now : 0;
             next = index;
             break;
@@ -459,6 +499,7 @@ static int play(int index) {
         if (len > MAX_JPEG) break;
         if (!recv_all(s, jpg, len) || !recv_all(s, audio[ab], AUDIO_LEN)) break;
         shown = len;
+        seek_len = 0;
         frames++;
         show_frame(jpg, len, index, show ? frames : -1, 0);
         if (show) show--;
@@ -467,6 +508,7 @@ static int play(int index) {
         ab ^= 1;
     }
     sceNetInetClose(s);
+    if (next != index) seek_len = 0;
     if (frames && seconds(dur[index])) {
         now = start_at + (int)((long long)frames * SAMPLES / 44100);
         prog[index] = now > seconds(dur[index]) - 20 ? 0 : now * 100 / seconds(dur[index]);
@@ -586,21 +628,13 @@ static void results(void) {
     ax = ay = 40;
     while (running && count) {
         unsigned int k;
-        int big = home && sel < 5;                 /* halaman dengan video unggulan */
-        int base = big ? 1 : home ? 5 + (sel - 5) / 6 * 6 : sel / 6 * 6;
-        int n = big ? 4 : 6, top = big ? 136 : 36, step = big ? 58 : 70;
+        int base = sel / 6 * 6;
+        int n = 6, top = 36, step = 70;
         int i_sel = sel - base;
-        if (big && !sel) glide(6, 34);
-        else glide(6 + (i_sel % 2) * 236, top + (i_sel / 2) * step - 2);
+        glide(6 + (i_sel % 2) * 236, top + (i_sel / 2) * step - 2);
         begin(home ? 0 : !strcmp(last, "@fav") ? _(FAVORITES) : !strcmp(last, "@his") ? _(HISTORY)
                   : !strcmp(last, "@res") ? _(CONTINUE_W) : last);
-        rect(ax, ay, big && !sel ? 468 : 232, big && !sel ? 98 : 58, ACC);
-        if (big) {
-            rect(8, 36, 464, 94, CARD);
-            picture(12, 38, 160, 90, 0);
-            wrap(182, 46, 280, 3, WHITE, name[0]);
-            text(182, 108, ACC, dur[0]);
-        }
+        rect(ax, ay, 232, 58, ACC);
         for (i = 0; i < n && base + i < count; i++) {
             int cx = 8 + (i % 2) * 236, cy = top + (i / 2) * step;
             rect(cx, cy, 228, 54, CARD);
@@ -618,7 +652,7 @@ static void results(void) {
         if ((k & PSP_CTRL_LEFT) && sel > 0) sel--;
         if (k & PSP_CTRL_UP) sel = sel - 2 > 0 ? sel - 2 : 0;
         if (k & (PSP_CTRL_DOWN | PSP_CTRL_RIGHT)) {
-            sel += (k & PSP_CTRL_RIGHT) || (home && !sel) ? 1 : 2;
+            sel += (k & PSP_CTRL_RIGHT) ? 1 : 2;
             if (sel >= count - 1) fetch();
             if (sel >= count) sel = count - 1;
         }
@@ -905,21 +939,6 @@ static void settings(void) {
 }
 
 /* ikon koleksi: hati, jam, putar, not, gamepad, gelombang */
-static void art(int x, int y, int type) {
-    int i, j;
-    for (j = -12; j <= 12; j++)
-        for (i = -12; i <= 12; i++) {
-            int ai = i < 0 ? -i : i, aj = j < 0 ? -j : j, d = i * i + j * j, on;
-            if (type == 0) on = (ai - 5) * (ai - 5) + (j + 3) * (j + 3) <= 30 || (j >= -3 && ai <= 10 - j);
-            else if (type == 1) on = (d <= 121 && d >= 81) || (ai <= 1 && j <= 0 && j >= -7) || (aj <= 1 && i >= 0 && i <= 6);
-            else if (type == 2) on = i >= -6 && aj * 3 <= (9 - i) * 2;
-            else if (type == 3) on = (i + 4) * (i + 4) + (j - 6) * (j - 6) <= 20 || (i >= -1 && i <= 1 && j >= -10 && j <= 6) || (j >= -10 && j <= -6 && i > 0 && i < 9);
-            else if (type == 4) on = ai <= 12 && aj <= 7 && !((ai == 6 && aj <= 3) || (aj == 0 && ai >= 3 && ai <= 9));
-            else on = i % 5 == 0 && aj <= (i % 2 ? 11 : 6);
-            if (on) vram[back][(y + j) * 512 + x + i] = WHITE;
-        }
-}
-
 static void library(void) {
     static const unsigned int col[6] = { 0xFF5A4BE0u, 0xFF9A7A33u, 0xFF2D9AE8u, 0xFFB0559Au, 0xFF4F9E45u, 0xFF8A6A55u };
     int sel = 0, i;
@@ -936,7 +955,10 @@ static void library(void) {
         for (i = 0; i < 6; i++) {
             int x = 11 + (i % 3) * 156, y = 37 + (i / 3) * 108;
             rect(x, y, 146, 98, col[i]);
-            art(x + 73, y + 40, i);
+            {
+                const Image_ *m[6] = { &LIB_FAVORITE, &LIB_HISTORY, &LIB_CONTINUE, &LIB_MUSIC, &LIB_GAMING, &LIB_LOFI };
+                draw(m[i], x + 49, y + 16);
+            }
             text(x + 73 - width(title[i]) / 2, y + 76, WHITE, title[i]);
         }
         pill(pill(pill(8, "X", _(SELECT_)), "L/R", "Tab"), "START", _(EXIT));
@@ -980,8 +1002,7 @@ static void splash(int step, const char *status) {
     int y;
     begin("");
     y = step < 40 ? 40 + step : 80;
-    logo(204, y - 10, 6);
-    text(208, 140, WHITE, "YouPocket");
+    logo(168, y - 40, 6);
     fill(120, 176, 240, 5, CARD);
     fill(120, 176, step > 100 ? 240 : step * 240 / 100, 5, ACC);
     text(240 - width(status) / 2, 194, GREY, status);

@@ -11,9 +11,9 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
-VERSI = "1.6.0"
+VERSI = "1.7.0"
 PORT = 8000
-PAGE = 5
+PAGE = 6
 FPS = 15
 AUDIO_LEN = 2944 * 4
 COOKIES = os.path.expanduser("~/YouPocket/cookies.txt")   # opsional
