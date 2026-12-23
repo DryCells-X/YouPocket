@@ -23,7 +23,7 @@ PSP_MODULE_INFO("YouPocket", 0, 1, 4);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
-#define VERSI     "1.7.0"
+#define VERSI     "1.7.1"
 #define SAMPLES   2944
 #define AUDIO_LEN (SAMPLES * 4)
 #define MAX_JPEG  (256 * 1024)
@@ -210,18 +210,21 @@ static void text(int x, int y, unsigned int c, const char *s) {
 }
 
 /* ikon tombol: 0 silang, 1 bulat, 2 kotak, 3 segitiga */
-static void draw(const Image_ *m, int x, int y) {
+static void draw_tint(const Image_ *m, int x, int y, unsigned int tint) {
     int i, j, k;
     for (j = 0; j < m->h; j++)
         for (i = 0; i < m->w; i++) {
             unsigned int s = m->p[j * m->w + i], a = s >> 24, *d, out = 0xFF000000u;
             if (!a) continue;
+            if (tint) s = tint;
             d = &vram[back][(y + j) * 512 + x + i];
             for (k = 0; k < 24; k += 8)
                 out |= ((((s >> k) & 255) * a + ((*d >> k) & 255) * (255 - a)) / 255) << k;
             *d = out;
         }
 }
+
+static void draw(const Image_ *m, int x, int y) { draw_tint(m, x, y, 0); }
 
 /* tombol gelap diberi alas terang supaya terlihat */
 static int button(const Image_ *m, int x, int y) {
@@ -237,7 +240,7 @@ static void icon(int x, int y, int type, const char *label) {
 }
 
 static void logo(int x, int y, int s) {
-    draw(s > 2 ? &LOGO_BIG : &LOGO_SMALL, x, y);
+    draw_tint(s > 2 ? &LOGO_BIG : &LOGO_SMALL, x, y, ACC);
 }
 
 /* sub == 0 berarti tampilkan tab */
@@ -264,7 +267,7 @@ static void begin(const char *sub) {
             const char *s = TR[names[i]][lang];
             int label = total <= 430 || i == tab, w = 16 + (label ? width(s) + 4 : 0);
             if (i == tab) rect(x - 6, 5, w + 12, 20, ACC);
-            draw(img[i], x, 7);
+            draw_tint(img[i], x, 7, i == tab ? WHITE : ACC);
             if (label) text(x + 20, 11, i == tab ? WHITE : GREY, s);
             x += w + 18;
         }
@@ -940,7 +943,6 @@ static void settings(void) {
 
 /* ikon koleksi: hati, jam, putar, not, gamepad, gelombang */
 static void library(void) {
-    static const unsigned int col[6] = { 0xFF5A4BE0u, 0xFF9A7A33u, 0xFF2D9AE8u, 0xFFB0559Au, 0xFF4F9E45u, 0xFF8A6A55u };
     int sel = 0, i;
     ax = 8; ay = 34;
     while (running && tab == 2) {
@@ -954,10 +956,10 @@ static void library(void) {
         rect(ax, ay, 152, 104, WHITE);
         for (i = 0; i < 6; i++) {
             int x = 11 + (i % 3) * 156, y = 37 + (i / 3) * 108;
-            rect(x, y, 146, 98, col[i]);
+            rect(x, y, 146, 98, CARD);
             {
                 const Image_ *m[6] = { &LIB_FAVORITE, &LIB_HISTORY, &LIB_CONTINUE, &LIB_MUSIC, &LIB_GAMING, &LIB_LOFI };
-                draw(m[i], x + 49, y + 16);
+                draw_tint(m[i], x + 49, y + 16, ACC);
             }
             text(x + 73 - width(title[i]) / 2, y + 76, WHITE, title[i]);
         }
