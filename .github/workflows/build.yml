@@ -7,7 +7,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: make -C psp
-      - uses: actions/upload-artifact@v4
+      - uses: uses: actions/upload-artifact@v5
         with:
           name: YouPocket
           path: |
