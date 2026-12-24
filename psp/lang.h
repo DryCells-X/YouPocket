@@ -38,6 +38,22 @@ X(SAVER, "Data saver", "Hemat", "Экономия", "Datensparen", "節約") \
 X(AUTOPLAY, "Autoplay", "Putar otomatis", "Автовоспроизведение", "Autoplay", "自動再生") \
 X(ON, "On", "Nyala", "Вкл", "An", "オン") \
 X(OFF, "Off", "Mati", "Выкл", "Aus", "オフ") \
+X(FAVORITES, "Favorites", "Favorit", "Избранное", "Favoriten", "お気に入り") \
+X(FOR_YOU, "For You", "Untukmu", "Для вас", "Für dich", "おすすめ") \
+X(PL_MUSIC, "Playlists", "Playlist Musik", "Плейлисты", "Playlists", "プレイリスト") \
+X(DL_TAB, "Download", "Download", "Загрузки", "Downloads", "ダウンロード") \
+X(QUEUE_TAB, "Queue", "Antrean", "Очередь", "Warteschlange", "再生待ち") \
+X(LIVE_TAB, "Live", "Live", "Эфир", "Live", "ライブ") \
+X(OPTIONS_BTN, "Options", "Opsi", "Опции", "Optionen", "オプション") \
+X(SAVE_BTN, "Save", "Simpan", "Сохранить", "Merken", "保存") \
+X(SAVED_OK, "Saved", "Tersimpan", "Сохранено", "Gespeichert", "保存しました") \
+X(REMOVED_OK, "Removed", "Dihapus", "Удалено", "Entfernt", "削除しました") \
+X(TO_MUSIC, "Move to Music / Video", "Pindahkan ke Musik / Video", "В музыку / видео", "Zu Musik / Video", "音楽／動画へ移動") \
+X(IN_MUSIC, "Now in Music", "Dipindah ke Musik", "Теперь в музыке", "Jetzt bei Musik", "音楽に移動") \
+X(IN_VIDEO, "Now in Videos", "Dipindah ke Video", "Теперь в видео", "Jetzt bei Videos", "動画に移動") \
+X(PLAY_ALL, "Play all", "Putar semua", "Играть всё", "Alle abspielen", "すべて再生") \
+X(SHUFFLE, "Shuffle", "Acak", "Перемешать", "Zufällig", "シャッフル") \
+X(EMPTY_TAB, "Nothing here yet", "Belum ada isinya", "Пока пусто", "Noch nichts hier", "まだありません") \
 X(SKIP, "Skip step", "Lompat", "Перемотка", "Sprungweite", "スキップ間隔") \
 X(SLEEP, "Sleep timer", "Timer tidur", "Таймер сна", "Sleeptimer", "スリープタイマー") \
 X(MINUTES, "min", "menit", "мин", "Min.", "分") \
@@ -129,15 +145,6 @@ X(ALREADY, "Already followed", "Sudah diikuti", "Уже в подписках", 
 X(MORE, "More", "Lainnya", "Ещё", "Mehr", "その他") \
 X(SUBS_NEW, "New from channels", "Video langganan", "Новое из подписок", "Neues aus Abos", "新着動画") \
 X(SUBS_MANAGE, "Followed channels", "Kelola langganan", "Мои подписки", "Meine Abos", "フォロー中一覧") \
-X(DL_TAB, "Downloads", "Unduhan", "Загрузки", "Downloads", "ダウンロード") \
-X(LIVE_T, "Live", "Live", "Live", "Live", "ライブ") \
-X(FAV_SHORT, "Favorite", "Favorit", "Избранное", "Favorit", "Favorite") \
-X(HOLD_SQ, "Hold []: Favorite songs", "Tahan []: Lagu favorit", "Удерживать []: песни", "[] halten: Lieblingslieder", "Hold []: Favorite songs") \
-X(FAV_SONGS, "Favorite songs", "Lagu favorit", "Любимые песни", "Lieblingslieder", "Favorite songs") \
-X(FAV_ADD, "Added to favorites", "Disimpan ke favorit", "Добавлено", "Gespeichert", "保存しました") \
-X(FAV_DEL, "Removed from favorites", "Dihapus dari favorit", "Удалено", "Entfernt", "解除しました") \
-X(NEWEST, "Latest videos", "Video terbaru", "Новые видео", "Neue Videos", "最新動画") \
-X(UNFOLLOW, "Unfollow", "Berhenti ikuti", "Отписаться", "Entfolgen", "解除") \
 X(Q_UNFOLLOW, "Unfollow this channel?", "Berhenti mengikuti channel ini?", "Отписаться?", "Nicht mehr folgen?", "フォローを解除しますか") \
 X(PLAYLIST_FIND, "Search playlist", "Cari playlist", "Поиск плейлиста", "Playlist suchen", "再生リストを検索") \
 X(STATS, "Statistics", "Statistik", "Статистика", "Statistik", "統計") \
