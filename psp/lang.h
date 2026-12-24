@@ -159,7 +159,8 @@ X(AUTO_CONN, "Connecting automatically...", "Menyambung otomatis...", "Подк�
 X(R_NO_REPLY, "No reply from server", "Tidak ada balasan dari server", "Сервер не отвечает", "Keine Antwort vom Server", "サーバーから応答なし") \
 X(FOLLOWING, "Following", "Diikuti", "Подписки", "Abos", "フォロー中") \
 X(FOLLOW_SHORT, "Follow", "Ikuti", "Подписка", "Folgen", "フォロー") \
-X(NO_FOLLOW, "Follow a channel first (Square).", "Belum ada. Tekan Kotak pada video.", "Нажмите квадрат на видео.", "Quadrat auf einem Video drücken.", "動画で□を押してフォロー") \
+X(LAST_UP, "Last upload", "Upload terakhir", "Последнее видео", "Letztes Video", "最終投稿") \
+X(NO_FOLLOW, "Triangle on a video, then Follow.", "Belum ada. Segitiga pada video, Ikuti.", "Треугольник на видео: подписка.", "Dreieck auf Video, dann folgen.", "動画で△を押してフォロー") \
 X(VAULT, "Saved", "Pustaka", "Сохранённое", "Gespeichert", "保存済み") \
 X(DL_VIDEOS, "Downloaded videos", "Video terunduh", "Скачанные видео", "Heruntergeladene Videos", "ダウンロードした動画") \
 X(SAVED_PL, "Saved playlists", "Playlist tersimpan", "Сохранённые плейлисты", "Gespeicherte Playlists", "保存した再生リスト") \

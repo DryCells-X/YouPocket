@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Server YouPocket. Butuh: ffmpeg, nodejs, yt-dlp[default]."""
+import hashlib
 import json
 import os
 import random
@@ -16,7 +17,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
-VERSI = "1.8.8"
+VERSI = "1.8.9"
 PORT = 8000
 PAGE = 6
 FPS = 15
@@ -71,7 +72,9 @@ def cookies_rusak():
 
 
 def brief(e):
-    return {k: e.get(k) for k in ("id", "title", "duration", "url", "channel")}
+    out = {k: e.get(k) for k in ("id", "title", "duration", "url", "channel", "timestamp")}
+    out["channel"] = out["channel"] or e.get("uploader")
+    return out
 
 
 def remember(e):
@@ -424,6 +427,8 @@ def account(action):
 def ydl(**extra):
     import yt_dlp
     opts = {"quiet": True, "js_runtimes": {"node": {}}, **extra}
+    if extra.get("extract_flat"):   # perkiraan tanggal upload di daftar video
+        opts["extractor_args"] = {"youtubetab": {"approximate_date": [""]}}
     if cookies_rusak():
         print("cookies.txt rusak, diabaikan. Impor ulang lewat Pengaturan > Akun.")
     elif os.path.isfile(COOKIES):
@@ -444,6 +449,38 @@ def shown(c):
         return True
     except UnicodeError:
         return False
+
+
+def cut(text, size):
+    """Teks untuk kolom PSP: huruf yang tidak ada di font dibuang, maksimal size-1 byte."""
+    text = unicodedata.normalize("NFKC", text or "")
+    text = " ".join("".join(c for c in text if shown(c) or c.isspace()).split())
+    return text.encode()[:size - 1].decode("utf-8", "ignore")
+
+
+# (detik, satuan) dari yang terbesar; urutan bahasa: en, id, ru, de, ja
+UMUR = [(31536000, ("y ago", "tahun lalu", "г. назад", "J.", "年前")),
+        (2592000, ("mo ago", "bulan lalu", "мес. назад", "Mon.", "か月前")),
+        (604800, ("w ago", "minggu lalu", "нед. назад", "Wo.", "週間前")),
+        (86400, ("d ago", "hari lalu", "дн. назад", "T.", "日前")),
+        (3600, ("h ago", "jam lalu", "ч. назад", "Std.", "時間前")),
+        (60, ("m ago", "menit lalu", "мин. назад", "Min.", "分前"))]
+
+
+def umur(ts):
+    """timestamp -> "2 hari lalu" sesuai bahasa; kosong jika tidak diketahui"""
+    if not ts:
+        return ""
+    lang = bahasa_aktif()
+    lang = lang if lang in range(5) else 0
+    age = max(60, time.time() - ts)
+    size, names = next(u for u in UMUR if age >= u[0])
+    n = int(age // size)
+    if lang == 0:
+        return f"{n}{names[0]}"
+    if lang == 3:
+        return f"vor {n} {names[3]}"
+    return f"{n}{names[4]}" if lang == 4 else f"{n} {names[lang]}"
 
 
 def clean(text):
@@ -583,7 +620,9 @@ def channel(text):
     if not chan[0]:
         return []
     with ydl(extract_flat=True, playlistend=60) as y:
-        return list(y.extract_info(chan[0] + "/videos", download=False)["entries"])
+        info = y.extract_info(chan[0] + "/videos", download=False)
+    name = info.get("channel") or info.get("uploader")
+    return [dict(x, channel=x.get("channel") or name) for x in info["entries"]]
 
 
 def page(start, text):
@@ -591,7 +630,9 @@ def page(start, text):
     with lock:
         if text == "@subs":
             if start == 0 or text != query:
-                query, entries = text, video_baru(4, 30)      # 4 terbaru per channel
+                found = video_baru(4, 30)             # 4 terbaru per channel,
+                found.sort(key=lambda e: e.get("timestamp") or 0, reverse=True)
+                query, entries = text, found              # diurutkan lintas channel
         elif text.startswith("@plq "):                        # hasil cari playlist
             if start == 0 or text != query:
                 query, entries = text, cari_playlist(text[5:])
@@ -663,7 +704,9 @@ def page(start, text):
         if "pl" in e:                       # playlist: kolom durasi berisi jumlah video
             dur = str(e.get("n") or "?")
         done = min(99, int(saved.get(e["id"], 0)) * 100 // sec) if sec else 0
-        data += struct.pack("<160s8sBI", clean(e.get("title")).encode(), dur.encode()[:7], done, len(img)) + img
+        data += struct.pack("<160s8sB48s40sI", clean(e.get("title")).encode(), dur.encode()[:7], done,
+                            cut(e.get("channel") or e.get("uploader"), 48).encode(),
+                            cut(umur(e.get("timestamp")), 40).encode(), len(img)) + img
     return data
 
 
@@ -937,6 +980,77 @@ def terkait(e):
     return [brief(x) for x in found if x.get("id") != e["id"]]
 
 
+META = os.path.join(HERE, "channel.json")     # cache avatar dan upload terakhir
+AVATAR = os.path.join(HERE, "avatar")
+META_TTL = 3600
+
+
+def avatar_path(url):
+    return os.path.join(AVATAR, hashlib.md5(url.encode()).hexdigest() + ".rgb")
+
+
+def simpan_avatar(url, image):
+    """Unduh sekali, simpan sebagai RGB mentah 32x32 supaya PSP tidak perlu HTTPS."""
+    cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-i", image,
+           "-vf", "scale=32:32", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"]
+    try:
+        raw = subprocess.run(cmd, capture_output=True, timeout=10).stdout
+    except subprocess.TimeoutExpired:
+        return
+    if len(raw) == 32 * 32 * 3:
+        os.makedirs(AVATAR, exist_ok=True)
+        with open(avatar_path(url), "wb") as f:
+            f.write(raw)
+
+
+def meta_channel(url, old):
+    """Data satu channel. Jika gagal, data lama tetap dipakai dan dicoba lagi 5 menit lagi."""
+    if time.time() - old.get("cek", 0) < META_TTL:
+        return old
+    try:
+        with ydl(extract_flat=True, playlistend=1) as y:
+            info = y.extract_info(url + "/videos", download=False)
+        first = next((x for x in info.get("entries") or [] if x), {})
+        square = [t["url"] for t in info.get("thumbnails") or []
+                  if t.get("id") == "avatar_uncropped"
+                  or (t.get("width") and t.get("width") == t.get("height"))]
+        if square and not os.path.isfile(avatar_path(url)) and square[-1].startswith("https://"):
+            simpan_avatar(url, square[-1])
+        return {"ts": first.get("timestamp") or old.get("ts"), "cek": time.time()}
+    except Exception as err:
+        print("Data channel gagal:", url, err)
+        catat_galat(err)
+        return dict(old, cek=time.time() - META_TTL + 300)
+
+
+def daftar_channel():
+    """Jawaban "F": jumlah, lalu per channel: nomor, nama, umur, ada_avatar, [RGB 32x32].
+    Urut dari yang paling baru upload; nomor tetap nomor asli untuk buka/berhenti."""
+    subs_list = read_list(LANGGANAN)[:40]
+    try:
+        with open(META, encoding="utf-8") as f:
+            meta = json.load(f)
+    except (OSError, ValueError):
+        meta = {}
+    with ThreadPoolExecutor(4) as pool:
+        fresh = list(pool.map(lambda c: meta_channel(c["url"], meta.get(c["url"], {})), subs_list))
+    with lock:
+        with open(META, "w", encoding="utf-8") as f:
+            json.dump({c["url"]: m for c, m in zip(subs_list, fresh)}, f)
+    rows = sorted(enumerate(zip(subs_list, fresh)), key=lambda r: r[1][1].get("ts") or 0, reverse=True)
+    data = bytes([len(rows)])
+    for i, (c, m) in rows:
+        try:
+            with open(avatar_path(c["url"]), "rb") as f:
+                raw = f.read()
+        except OSError:
+            raw = b""
+        has = len(raw) == 32 * 32 * 3
+        data += struct.pack("<B64s40sB", i, cut(c["nama"], 64).encode(),
+                            cut(umur(m.get("ts")), 40).encode(), has) + (raw if has else b"")
+    return data
+
+
 def daftar(kind, arg):
     """Isi menu di PSP: baris "nilai<TAB>teks", maksimal 40 baris."""
     rows = []
@@ -988,14 +1102,16 @@ def client(conn):
             line = conn.makefile("rb").readline().decode("utf-8", "ignore").strip()
             cmd, _, arg = line.partition(" ")
             global galat
-            if cmd in ("S", "P", "M"):
+            if cmd in ("T", "F", "P", "M"):
                 galat = ""
             if cmd == "C":
                 conn.sendall(account(arg).encode()[:63].ljust(64, b"\0"))
             elif cmd == "M":
                 kind, _, rest = arg.partition(" ")
                 conn.sendall(daftar(kind, rest).encode())
-            elif cmd == "S":
+            elif cmd == "F":
+                conn.sendall(daftar_channel())
+            elif cmd == "T":
                 start, _, text = arg.partition(" ")
                 print("Mencari:", text, "dari", start)
                 conn.sendall(page(int(start), text))
