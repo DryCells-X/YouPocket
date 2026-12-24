@@ -17,7 +17,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
-VERSI = "1.8.9"
+VERSI = "1.8.10"
 PORT = 8000
 PAGE = 6
 FPS = 15
@@ -72,7 +72,8 @@ def cookies_rusak():
 
 
 def brief(e):
-    out = {k: e.get(k) for k in ("id", "title", "duration", "url", "channel", "timestamp")}
+    out = {k: e.get(k) for k in ("id", "title", "duration", "url", "channel", "timestamp",
+                               "live_status", "release_timestamp")}
     out["channel"] = out["channel"] or e.get("uploader")
     return out
 
@@ -353,6 +354,11 @@ def account(action):
                 del old[n]
                 write_list(LANGGANAN, old)
         return "OK"
+    if action.startswith("tayang "):
+        return tayang(int(action[7:]))
+    if action == "unduh":
+        jobs = list(unduh.values())
+        return str(sum(p for _, p in jobs) // len(jobs)) if jobs else "-"
     if action == "galat":
         return galat or "-"
     if action == "riwayat":
@@ -625,6 +631,82 @@ def channel(text):
     return [dict(x, channel=x.get("channel") or name) for x in info["entries"]]
 
 
+cek_cache = {}                          # id -> waktu cek terakhir
+
+
+def perlu_cek(e):
+    """Jadwal premiere belum jelas: jam kosong / sudah lewat, atau durasi dan status kosong."""
+    if "pl" in e or e.get("file"):
+        return False
+    if e.get("live_status") == "is_upcoming":
+        return (e.get("release_timestamp") or 0) <= time.time()
+    return e.get("live_status") is None and not e.get("duration")
+
+
+def segarkan(e, umur_cache=300):
+    """Cek satu video saja, lalu simpan hasilnya di entri."""
+    if not perlu_cek(e):
+        return
+    old = cek_cache.get(e["id"])
+    if old and time.time() - old[0] < umur_cache:
+        e.update(old[1])
+        return
+    try:
+        with ydl(noplaylist=True, ignore_no_formats_error=True, socket_timeout=10) as y:
+            info = y.extract_info(e["url"], download=False)
+    except Exception as err:
+        print("Cek premiere gagal:", e.get("title"), err)
+        catat_galat(err)
+        return
+    new = {k: info.get(k) for k in ("live_status", "release_timestamp", "duration") if info.get(k)}
+    cek_cache[e["id"]] = (time.time(), new)
+    e.update(new)
+
+
+def sisa(ts):
+    """(angka, satuan m/h/d) sampai jam tayang; None jika tidak diketahui atau sudah lewat."""
+    left = (ts or 0) - time.time()
+    if left <= 0:
+        return None
+    if left < 7200:
+        return max(2, int(left / 60 + 0.5)), "m"
+    if left < 172800:
+        return int(left / 3600 + 0.5), "h"
+    return int(left / 86400 + 0.5), "d"
+
+
+# urutan bahasa: en, id, ru, de, ja
+NANTI = {"m": ("in {}m", "{} menit lagi", "через {} мин.", "in {} Min.", "{}分後"),
+         "h": ("in {}h", "{} jam lagi", "через {} ч.", "in {} Std.", "{}時間後"),
+         "d": ("in {}d", "{} hari lagi", "через {} дн.", "in {} Tagen", "{}日後")}
+SEGERA = ("Coming soon", "Segera tayang", "Скоро", "Demnächst", "まもなく公開")
+
+
+def teks_tayang(e):
+    ts = e.get("release_timestamp")
+    lang = bahasa_aktif()
+    lang = lang if lang in range(5) else 0
+    if not ts:
+        return SEGERA[lang]
+    left = sisa(ts)
+    return NANTI[left[1]][lang].format(left[0]) if left else ""
+
+
+def durasi(e):
+    sec = int(e.get("duration") or 0)
+    return f"{sec // 60}:{sec % 60:02d}" if sec else "LIVE"
+
+
+def tayang(n):
+    """"0 durasi" = sudah bisa diputar, "N m|h|d" = belum, "?" = jam tidak diketahui."""
+    e = entries[n]
+    segarkan(e, 30)
+    if e.get("live_status") != "is_upcoming":
+        return "0 " + ("LIVE" if e.get("live_status") == "is_live" else durasi(e))
+    left = sisa(e.get("release_timestamp"))
+    return f"{left[0]} {left[1]}" if left else "?"
+
+
 def page(start, text):
     global query, entries
     with lock:
@@ -649,7 +731,8 @@ def page(start, text):
             if start == 0 or text != query:
                 found = flat("https://www.youtube.com/results?search_query="
                              + urllib.parse.quote_plus(LIVE_Q[bahasa_aktif()]) + "&sp=EgJAAQ%253D%253D", 30)
-                query, entries = text, [dict(brief(x), duration=None) for x in found if x.get("id")]
+                query, entries = text, [dict(brief(x), duration=None, live_status="is_live")
+                                       for x in found if x.get("id")]
         elif text == "@music":
             if start == 0 or text != query:
                 query, entries = text, read_list(MUSIK) or build_music()
@@ -695,22 +778,34 @@ def page(start, text):
         chosen = entries[start:start + PAGE]
         lists[query] = entries
     with ThreadPoolExecutor(PAGE) as pool:
+        list(pool.map(segarkan, chosen))
         images = list(pool.map(lambda e: kolase(e["ids"]) if "pl" in e else thumbnail(e["id"]), chosen))
     data = bytes([len(chosen)])
     saved = positions()
     for e, img in zip(chosen, images):
         sec = int(e.get("duration") or 0)
-        dur = f"{sec // 60}:{sec % 60:02d}" if sec else "LIVE"
+        dur = "LIVE" if e.get("live_status") == "is_live" else durasi(e)
+        age = umur(e.get("timestamp"))
+        if e.get("live_status") == "is_upcoming":
+            dur, age = "SOON", teks_tayang(e)
         if "pl" in e:                       # playlist: kolom durasi berisi jumlah video
             dur = str(e.get("n") or "?")
         done = min(99, int(saved.get(e["id"], 0)) * 100 // sec) if sec else 0
         data += struct.pack("<160s8sB48s40sI", clean(e.get("title")).encode(), dur.encode()[:7], done,
                             cut(e.get("channel") or e.get("uploader"), 48).encode(),
-                            cut(umur(e.get("timestamp")), 40).encode(), len(img)) + img
+                            cut(age, 40).encode(), len(img)) + img
     return data
 
 
+kunci = {}
+
+
 def resolve(src):
+    with kunci.setdefault(src, threading.Lock()):
+        return _resolve(src)
+
+
+def _resolve(src):
     if os.path.isfile(src):
         return src, []
     old = urls.get(src)
@@ -851,6 +946,32 @@ def sub_list(e):
         codes += [k for k in ("id", "en") if k in auto]
     codes = list(dict.fromkeys(c for c in codes if len(c) < 12))[:7]
     return "".join(f"{c}\t{NAMES.get(c.split('-')[0], c)}\n" for c in codes)
+
+
+def info_putar(e):
+    """Jawaban "I": ada_avatar, [RGB 32x32], lalu baris "B detik judul" (bab) dan "S awal akhir" (sponsor)."""
+    raw, rows = b"", []
+    local = e.get("file") or os.path.join(DL, e["id"] + ".mp4")
+    try:
+        if not os.path.isfile(local):
+            resolve(e["url"])
+            info = subs.get(e["url"], {})
+            for c in (info.get("chapters") or [])[:60]:
+                title = cut(c.get("title"), 60)
+                rows.append(f"B\t{int(c.get('start_time') or 0)}\t{title}")
+        rows += [f"S\t{int(a)}\t{int(b)}" for a, b in sponsor(e["id"])[:20]]
+        url = subs.get(e.get("url"), {})
+        url = url.get("channel_url") or url.get("uploader_url")
+        if url:
+            if not os.path.isfile(avatar_path(url)):
+                meta_channel(url, {})
+            if os.path.isfile(avatar_path(url)):
+                with open(avatar_path(url), "rb") as f:
+                    raw = f.read()
+    except Exception as err:
+        print("Info video gagal:", err)
+    has = len(raw) == 32 * 32 * 3
+    return bytes([has]) + (raw if has else b"") + "".join(r + "\n" for r in rows).encode()
 
 
 LANGGANAN = os.path.join(HERE, "langganan.json")
@@ -1115,7 +1236,7 @@ def client(conn):
                 start, _, text = arg.partition(" ")
                 print("Mencari:", text, "dari", start)
                 conn.sendall(page(int(start), text))
-            elif cmd in ("P", "D", "Q", "L"):
+            elif cmd in ("P", "D", "Q", "L", "I"):
                 parts = arg.split()
                 nums = [int(x) for x in parts[:3]]
                 if not nums or not 0 <= nums[0] < len(entries):
@@ -1123,6 +1244,9 @@ def client(conn):
                 e = entries[nums[0]]
                 if cmd == "L":
                     conn.sendall(sub_list(e).encode())
+                    return
+                if cmd == "I":
+                    conn.sendall(info_putar(e))
                     return
                 if cmd == "Q":
                     conn.sendall(bytes([toggle_queue(e)]))

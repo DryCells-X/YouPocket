@@ -57,14 +57,14 @@ X(EMPTY_TAB, "Nothing here yet", "Belum ada isinya", "Пока пусто", "Noc
 X(SKIP, "Skip step", "Lompat", "Перемотка", "Sprungweite", "スキップ間隔") \
 X(SLEEP, "Sleep timer", "Timer tidur", "Таймер сна", "Sleeptimer", "スリープタイマー") \
 X(MINUTES, "min", "menit", "мин", "Min.", "分") \
-X(THEME, "Theme color", "Tema warna", "Цвет темы", "Designfarbe", "テーマカラー") \
+X(THEME, "Theme", "Tema", "Цвет темы", "Designfarbe", "テーマカラー") \
 X(BLUE, "Blue", "Biru", "Синий", "Blau", "青") \
 X(RED, "Red", "Merah", "Красный", "Rot", "赤") \
 X(GREEN, "Green", "Hijau", "Зелёный", "Grün", "緑") \
 X(PURPLE, "Purple", "Ungu", "Фиолетовый", "Lila", "紫") \
 X(SEARCH_HISTORY, "Search history", "Riwayat pencarian", "История поиска", "Suchverlauf", "検索履歴") \
 X(CLEAR_HISTORY, "Clear history", "Hapus riwayat", "Очистить историю", "Verlauf löschen", "履歴を消去") \
-X(UPDATE, "Update yt-dlp", "Update yt-dlp", "Обновить yt-dlp", "yt-dlp aktualisieren", "yt-dlpを更新") \
+X(UPDATE, "Update yt-dlp", "Perbarui yt-dlp", "Обновить yt-dlp", "yt-dlp aktualisieren", "yt-dlpを更新") \
 X(ABOUT, "About", "Tentang", "О программе", "Über", "このアプリについて") \
 X(GAMING_Q, "gaming", "gaming indonesia", "игры прохождение", "Gaming Deutsch", "ゲーム実況") \
 X(LIBRARY, "Library", "Koleksi", "Коллекция", "Mediathek", "ライブラリ") \
@@ -175,7 +175,16 @@ X(D_SPEED, "Change how fast the video plays.", "Ubah kecepatan putar video.", "�
 X(D_MUSIC, "Audio only with a still picture. Saves data.", "Hanya suara dengan gambar diam. Hemat kuota.", "Только звук. Экономит трафик.", "Nur Ton, Standbild. Spart Daten.", "音声のみ。通信量を節約") \
 X(D_SPONSOR, "Skip sponsor, intro and outro parts.", "Lewati bagian sponsor, intro, dan outro.", "Пропуск рекламы и заставок.", "Sponsor, Intro, Outro überspringen.", "宣伝やOPを飛ばす") \
 X(D_RELATED, "Show videos similar to this one.", "Tampilkan video yang mirip dengan ini.", "Показать похожие видео.", "Ähnliche Videos anzeigen.", "似た動画を表示") \
-X(D_FOLLOW, "Follow this channel. See it in Library > Following.", "Ikuti channel ini. Lihat di Koleksi > Diikuti.", "Подписаться на этот канал.", "Diesem Kanal folgen.", "このチャンネルをフォロー")
+X(D_FOLLOW, "Follow this channel. See it in Library > Following.", "Ikuti channel ini. Lihat di Koleksi > Diikuti.", "Подписаться на этот канал.", "Diesem Kanal folgen.", "このチャンネルをフォロー") \
+X(NONE, "None", "Tidak ada", "Нет", "Keine", "なし") \
+X(G_PLAY, "Playback", "Pemutaran", "Воспроизведение", "Wiedergabe", "再生") \
+X(G_LOOK, "Display and sound", "Tampilan dan suara", "Вид и звук", "Anzeige und Ton", "表示とサウンド") \
+X(G_DATA, "Account and data", "Akun dan data", "Аккаунт и данные", "Konto und Daten", "アカウントとデータ") \
+X(G_OTHER, "Other", "Lainnya", "Другое", "Sonstiges", "その他") \
+X(PREM_M, "This video premieres in %d minutes", "Video ini akan tayang dalam %d menit lagi", "Это видео выйдет через %d мин.", "Dieses Video erscheint in %d Min.", "この動画は%d分後に公開されます") \
+X(PREM_H, "This video premieres in %d hours", "Video ini akan tayang dalam %d jam lagi", "Это видео выйдет через %d ч.", "Dieses Video erscheint in %d Std.", "この動画は%d時間後に公開されます") \
+X(PREM_D, "This video premieres in %d days", "Video ini akan tayang dalam %d hari lagi", "Это видео выйдет через %d дн.", "Dieses Video erscheint in %d Tagen", "この動画は%d日後に公開されます") \
+X(PREM_X, "This video has not premiered yet", "Video ini belum tayang", "Это видео ещё не вышло", "Dieses Video ist noch nicht da", "この動画はまだ公開されていません")
 
 #define X_ID(id, en, in, ru, de, ja) T_##id,
 enum { TEXTS(X_ID) T_COUNT };

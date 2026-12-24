@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
-"""Tambahkan aset UI New ke psp/images_ui.h (format Image_, ABGR).
-Pakai: python3 tools/png2header.py <folder assets>. Butuh Pillow."""
+"""Tambahkan aset ke psp/images_ui.h (format Image_, ABGR).
+Pakai: python3 tools/png2header.py assets/v1.8.10. Butuh Pillow."""
 import os
+import re
 import sys
 from PIL import Image
 
-MARK = "/* --- aset v1.8.9 (dibuat tools/png2header.py) --- */\n"
-ASSETS = [("lib_live", 48, 48), ("empty", 56, 56), ("opt_channel", 14, 14), ("opt_download", 14, 14),
-          ("opt_queue", 14, 14), ("opt_follow", 14, 14), ("opt_move", 14, 14)]
+MARK = "/* --- aset v1.8.10 (dibuat tools/png2header.py) --- */\n"
+# (nama, lebar, tinggi[, nama file sumber jika beda])
+ASSETS = [("dlg_confirm", 32, 32), ("dlg_error", 32, 32), ("dlg_premiere", 32, 32), ("dlg_download", 32, 32),
+          ("dlg_ok", 32, 32, "ui_check"), ("ui_check", 14, 14),
+          ("more_channel", 20, 20), ("more_playlist", 20, 20), ("more_stats", 20, 20), ("more_download", 20, 20),
+          ("menu_sub", 14, 14), ("menu_speed", 14, 14), ("menu_sponsor", 14, 14), ("menu_chapter", 14, 14),
+          ("menu_related", 14, 14), ("search_history", 14, 14)]
 
 
-def convert(folder, name, w, h):
-    im = Image.open(os.path.join(folder, name + ".png")).convert("RGBA")
+def convert(folder, name, w, h, source=None):
+    im = Image.open(os.path.join(folder, (source or name) + ".png")).convert("RGBA")
     # perkecil dengan alpha premultiplied agar tepi tidak bergaris
     im = im.convert("RGBa").resize((w, h), Image.LANCZOS).convert("RGBA")
     px = []
@@ -27,6 +32,8 @@ def main():
     header = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "psp", "images_ui.h")
     with open(header, encoding="utf-8") as f:
         old = f.read().split(MARK)[0]
+    for a in ASSETS:                # buang definisi lama bernama sama
+        old = re.sub(rf"static const [^\n]*\bUI_({a[0]}_p\[\]|{a[0].upper()} =)[^\n]*\n", "", old)
     with open(header, "w", encoding="utf-8") as f:
         f.write(old + MARK + "".join(convert(sys.argv[1], *a) for a in ASSETS))
 

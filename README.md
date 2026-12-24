@@ -139,14 +139,14 @@ Change the path to match your folder, run `chmod +x ~/.termux/boot/youpocket`, t
 | ○ | Back | Back |
 | □ | Follow channel | Normal / Data saver |
 | △ | View channel | Show panel |
-| SELECT | Download (delete in Offline) | Subtitles ON / OFF |
+| SELECT | Download (delete in Offline) | — |
 | L / R | Switch tabs (on tabs) | Previous / next video |
 | D-pad left/right | Select | Rewind / forward |
 | D-pad up/down | Select | Volume |
-| START | New suggestions (on Home and Music) | Menu: chapters, speed, music mode, SponsorBlock, related, follow |
+| START | New suggestions (on Home and Music) | Menu: subtitle, speed, SponsorBlock, music mode, chapters, related, follow |
 | □ (in Library) | More: followed channels, playlist search, stats | |
 
-In **Search**, move up to the **Video / Playlist** switch and press ✕ to change the search type. On a playlist card, ✕ opens it and □ saves it.
+In **Search**, press SELECT to switch between **Video** and **Playlist**. Recent searches sit above the keyboard. On a playlist card, ✕ opens it and □ saves it.
 
 Your queue is in **Library > SELECT** and plays in order.
 
