@@ -17,7 +17,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
-VERSI = "1.8.11"
+VERSI = "1.8.12"
 PORT = 8000
 PAGE = 6
 FPS = 15
@@ -28,7 +28,9 @@ lock = threading.Lock()
 query, entries = None, []   # pencarian terakhir
 urls = {}                   # cache alamat video: url -> (waktu, hasil)
 HERE = os.path.dirname(os.path.abspath(__file__))
-FILES = {"@his": os.path.join(HERE, "riwayat.json")}
+DATA = os.path.join(HERE, "data")           # semua .json dan .txt
+os.makedirs(DATA, exist_ok=True)
+FILES = {"@his": os.path.join(DATA, "riwayat.json")}
 
 
 def load(key):
@@ -109,7 +111,7 @@ def cookie_login(path):
     return False
 
 
-POSISI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "posisi.json")
+POSISI = os.path.join(DATA, "posisi.json")
 
 
 def positions():
@@ -152,9 +154,9 @@ def update_ytdlp():
     return "yt-dlp sudah terbaru." if new == old else f"yt-dlp {new}. Restart youpocket."
 
 
-SARAN = os.path.join(HERE, "saran.json")
-MUSIK = os.path.join(HERE, "musik.json")
-CARI = os.path.join(HERE, "cari.json")
+SARAN = os.path.join(DATA, "saran.json")
+MUSIK = os.path.join(DATA, "musik.json")
+CARI = os.path.join(DATA, "cari.json")
 TOPIK = ["gaming indonesia", "teknologi indonesia", "komedi indonesia"]
 
 
@@ -191,9 +193,9 @@ JUDUL_MUSIK = re.compile(
 CHANNEL_MUSIK = re.compile(r"vevo|- topic$|\b(music|musik|records)\b|official artist|音楽", re.I)
 
 
-JENIS = os.path.join(HERE, "jenis.json")       # pilihan "Pindahkan ke Musik/Video"
-FILES["@favv"] = os.path.join(HERE, "favorit.json")
-FILES["@favm"] = os.path.join(HERE, "favorit_musik.json")
+JENIS = os.path.join(DATA, "jenis.json")       # pilihan "Pindahkan ke Musik/Video"
+FILES["@favv"] = os.path.join(DATA, "favorit.json")
+FILES["@favm"] = os.path.join(DATA, "favorit_musik.json")
 LIVE_Q = ["live now", "siaran langsung", "прямой эфир", "live deutsch", "ライブ配信"]
 lists = {}                                        # daftar yang masih disimpan PSP
 
@@ -233,7 +235,7 @@ def is_music(e):
     return bool(JUDUL_MUSIK.search(e.get("title") or "") or CHANNEL_MUSIK.search(e.get("channel") or ""))
 
 
-BAHASA = os.path.join(HERE, "bahasa.json")
+BAHASA = os.path.join(DATA, "bahasa.json")
 
 
 def set_language(n):
@@ -498,7 +500,7 @@ def clean(text):
 
 DL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "unduhan")
 FILES["@off"] = os.path.join(DL, "daftar.json")
-FILES["@q"] = os.path.join(HERE, "antrean.json")
+FILES["@q"] = os.path.join(DATA, "antrean.json")
 busy, subs, chan = set(), {}, [""]
 
 
@@ -974,10 +976,10 @@ def info_putar(e):
     return bytes([has]) + (raw if has else b"") + "".join(r + "\n" for r in rows).encode()
 
 
-LANGGANAN = os.path.join(HERE, "langganan.json")
-STATISTIK = os.path.join(HERE, "statistik.json")
+LANGGANAN = os.path.join(DATA, "langganan.json")
+STATISTIK = os.path.join(DATA, "statistik.json")
 unduh, segmen = {}, {}                  # kemajuan unduhan; cache SponsorBlock
-SIMPANAN = os.path.join(HERE, "playlist.json")
+SIMPANAN = os.path.join(DATA, "playlist.json")
 cache_pl = {}                           # kata cari -> (waktu, daftar playlist)
 KECEPATAN = (1.0, 1.25, 1.5, 2.0)
 
@@ -1101,7 +1103,7 @@ def terkait(e):
     return [brief(x) for x in found if x.get("id") != e["id"]]
 
 
-META = os.path.join(HERE, "channel.json")     # cache avatar dan upload terakhir
+META = os.path.join(DATA, "channel.json")     # cache avatar dan upload terakhir
 AVATAR = os.path.join(HERE, "avatar")
 META_TTL = 3600
 
@@ -1268,7 +1270,27 @@ def client(conn):
             catat_galat(e)
 
 
+def rapikan():
+    """Pindahkan file lama dari folder game ke data/ dan musik/. Tidak pernah menimpa."""
+    data = ["antrean", "bahasa", "cari", "channel", "favorit", "favorit_musik", "jenis", "langganan",
+            "musik", "playlist", "posisi", "riwayat", "saran", "statistik"]
+    pindah = {DATA: [n + ".json" for n in data] + ["saran.json.lama", "cari.txt", "music.txt",
+                                                  "server.txt", "setting.txt"],
+              os.path.join(HERE, "musik"): ["music1.raw", "music2.raw", "music3.raw"]}
+    for folder, names in pindah.items():
+        os.makedirs(folder, exist_ok=True)
+        for name in names:
+            old, new = os.path.join(HERE, name), os.path.join(folder, name)
+            if os.path.isfile(old) and not os.path.exists(new):
+                try:
+                    os.replace(old, new)
+                    print("Dirapikan:", name)
+                except OSError as err:
+                    print("Gagal memindahkan", name, err)
+
+
 def main():
+    rapikan()
     s = socket.socket()
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     s.bind(("127.0.0.1", PORT))

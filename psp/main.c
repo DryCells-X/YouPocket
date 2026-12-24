@@ -26,7 +26,7 @@ PSP_MODULE_INFO("YouPocket", 0, 1, 4);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
-#define VERSI     "1.8.11"
+#define VERSI     "1.8.12"
 #define SAMPLES   2944
 #define AUDIO_LEN (SAMPLES * 4)
 #define MAX_JPEG  (256 * 1024)
@@ -36,6 +36,16 @@ enum { P_HOME, P_FIND, P_LIB, P_SET, P_COUNT };
 #define P_MUSIC (-1)
 
 static volatile int running = 1;
+
+/* file disimpan di data/; lokasi lama (di sebelah EBOOT) masih bisa dibaca */
+static FILE *baca(const char *path) {
+    FILE *f = fopen(path, "r");
+    return f ? f : fopen(path + 5, "r");        /* 5 = panjang "data/" */
+}
+static FILE *tulis(const char *path) {
+    sceIoMkdir("data", 0777);
+    return fopen(path, "w");
+}
 static volatile int music_sel = 2, music_hold;
 static unsigned char jpg[MAX_JPEG];
 static unsigned char audio[2][AUDIO_LEN] __attribute__((aligned(64)));
@@ -636,10 +646,11 @@ static int music_thread(SceSize args, void *argp) {
     while (running) {
         int want = music_hold || !music_sel ? 0 : 0x5000;
         if (music_sel != open) {
-            char file[16];
+            char file[24];
             if (f) fclose(f);
             open = music_sel; f = NULL;
-            if (open) { sprintf(file, "music%d.raw", open); f = fopen(file, "rb"); }
+            if (open) { sprintf(file, "musik/music%d.raw", open); f = fopen(file, "rb");
+                        if (!f) f = fopen(file + 6, "rb"); }    /* belum dipindah */
         }
         vol += want > vol ? 0x800 : want < vol ? -0x800 : 0;
         if (!f || (!vol && !want)) { sceKernelDelayThread(50 * 1000); continue; }
@@ -2118,7 +2129,7 @@ static void more(void) {
 #define MAX_CARI 8
 static int load_searches(char list[MAX_CARI][64]) {
     int n = 0;
-    FILE *f = fopen("cari.txt", "r");
+    FILE *f = baca("data/cari.txt");
     if (!f) return 0;
     while (n < MAX_CARI && fgets(list[n], 64, f)) {
         list[n][strcspn(list[n], "\r\n")] = 0;
@@ -2131,7 +2142,7 @@ static int load_searches(char list[MAX_CARI][64]) {
 static void remember_search(const char *q) {
     char list[MAX_CARI][64];
     int i, n = load_searches(list), kept = 1;
-    FILE *f = fopen("cari.txt", "w");
+    FILE *f = tulis("data/cari.txt");
     if (!f) return;
     fprintf(f, "%s\n", q);
     for (i = 0; i < n && kept < MAX_CARI; i++)
@@ -2227,7 +2238,7 @@ static void keyboard(void) {
 }
 
 static void save_settings(void) {
-    FILE *f = fopen("setting.txt", "w");
+    FILE *f = tulis("data/setting.txt");
     if (f) { fprintf(f, "%d %d %d %d %d %d %d %d %d %s %d %d\n", hemat_awal, otomatis, lompat, tema, lang, volume, sub_en,
                    subtitle, sub_size, sub_code, sponsor, speed); fclose(f); }
 }
@@ -2431,7 +2442,7 @@ static void settings(void) {
         else if (id == S_MUSIC) {
             int c = pick(_(BG_MUSIC), music_name, 4, music_sel);
             if (c >= 0) {
-                FILE *m = fopen("music.txt", "w");
+                FILE *m = tulis("data/music.txt");
                 music_sel = c;
                 if (m) { fprintf(m, "%d", music_sel); fclose(m); }
             }
@@ -2464,7 +2475,8 @@ static void settings(void) {
         else if (id == S_HISTORY) {
             if (confirm(_(Q_HISTORY))) {
                 ask("riwayat", reply);
-                remove("cari.txt");
+                remove("data/cari.txt");
+                    remove("cari.txt");
                 if (!strcmp(last, "@his")) count = 0;
                 message(reply);
             }
@@ -2768,10 +2780,10 @@ int main(void) {
     if (th >= 0) sceKernelStartThread(th, 0, NULL);
 
     pspDebugScreenInit();
-    f = fopen("server.txt", "r");
+    f = baca("data/server.txt");
     if (f) { fscanf(f, "%63s %d", ip, &port); fclose(f); }
 
-    f = fopen("setting.txt", "r");
+    f = baca("data/setting.txt");
     if (f) { if (fscanf(f, "%d %d %d %d %d %d %d %d %d %11s %d %d", &hemat_awal, &otomatis, &lompat, &tema, &lang, &volume, &sub_en,
                        &subtitle, &sub_size, sub_code, &sponsor, &speed) < 2) { hemat_awal = 0; otomatis = 1; }
         if (lompat != 30 && lompat != 60) lompat = 10;
@@ -2792,7 +2804,7 @@ int main(void) {
     intro_start = sceKernelGetSystemTimeWide();
     th = sceKernelCreateThread("jingle", jingle_thread, 0x12, 0x4000, PSP_THREAD_ATTR_USER, NULL);
     if (th >= 0) sceKernelStartThread(th, 0, NULL);
-    { FILE *m = fopen("music.txt", "r"); int v = 2; if (m) { if (fscanf(m, "%d", &v) != 1) v = 2; fclose(m); }
+    { FILE *m = baca("data/music.txt"); int v = 2; if (m) { if (fscanf(m, "%d", &v) != 1) v = 2; fclose(m); }
       music_sel = v >= 0 && v < 4 ? v : 2;
       v = sceKernelCreateThread("music", music_thread, 0x12, 0x4000, PSP_THREAD_ATTR_USER, NULL);
       if (v >= 0) sceKernelStartThread(v, 0, NULL); }
