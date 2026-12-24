@@ -129,6 +129,13 @@ X(ALREADY, "Already followed", "Sudah diikuti", "Уже в подписках", 
 X(MORE, "More", "Lainnya", "Ещё", "Mehr", "その他") \
 X(SUBS_NEW, "New from channels", "Video langganan", "Новое из подписок", "Neues aus Abos", "新着動画") \
 X(SUBS_MANAGE, "Followed channels", "Kelola langganan", "Мои подписки", "Meine Abos", "フォロー中一覧") \
+X(DL_TAB, "Downloads", "Unduhan", "Загрузки", "Downloads", "ダウンロード") \
+X(LIVE_T, "Live", "Live", "Live", "Live", "ライブ") \
+X(FAV_SHORT, "Favorite", "Favorit", "Избранное", "Favorit", "Favorite") \
+X(HOLD_SQ, "Hold []: Favorite songs", "Tahan []: Lagu favorit", "Удерживать []: песни", "[] halten: Lieblingslieder", "Hold []: Favorite songs") \
+X(FAV_SONGS, "Favorite songs", "Lagu favorit", "Любимые песни", "Lieblingslieder", "Favorite songs") \
+X(FAV_ADD, "Added to favorites", "Disimpan ke favorit", "Добавлено", "Gespeichert", "保存しました") \
+X(FAV_DEL, "Removed from favorites", "Dihapus dari favorit", "Удалено", "Entfernt", "解除しました") \
 X(NEWEST, "Latest videos", "Video terbaru", "Новые видео", "Neue Videos", "最新動画") \
 X(UNFOLLOW, "Unfollow", "Berhenti ikuti", "Отписаться", "Entfolgen", "解除") \
 X(Q_UNFOLLOW, "Unfollow this channel?", "Berhenti mengikuti channel ini?", "Отписаться?", "Nicht mehr folgen?", "フォローを解除しますか") \

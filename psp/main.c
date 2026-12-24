@@ -329,6 +329,9 @@ static void logo(int x, int y, int s) {
     draw_tint(s > 2 ? &UI_LOGO_BIG : &UI_LOGO_SMALL, x, y, ACC);
 }
 
+static int sub_n, sub_i, sub_go;          /* tab di dalam Diikuti / Saved */
+static const char *sub_name[3];
+
 /* sub == 0 berarti tampilkan tab */
 static void begin(const char *sub) {
     static const int names[P_COUNT] = { T_HOME, T_MUSIC, T_FIND, T_LIBRARY, T_SETTINGS };
@@ -340,6 +343,17 @@ static void begin(const char *sub) {
         for (x = 0; x < 480; x++) vram[back][y * 512 + x] = c;
     }
     logo(8, 5, 2);
+    if (sub && sub[0] && sub_n) {
+        int tx = button(&UI_BTN_L, 40, 6) + 6;
+        for (i = 0; i < sub_n; i++) {
+            int w = width(sub_name[i]) + 14;
+            if (i == sub_i) rect(tx, 5, w, 20, ACC);
+            text(tx + 7, 11, i == sub_i ? WHITE : GREY, sub_name[i]);
+            tx += w + 6;
+        }
+        button(&UI_BTN_R, tx + 2, 6);
+        return;
+    }
     if (sub) {
         text(42, 11, WHITE, "YouPocket");
         text(126, 11, GREY, sub);
@@ -392,6 +406,11 @@ static unsigned int input(void) {
 
 static int switch_tab(unsigned int k) {
     if (!(k & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER))) return 0;
+    if (sub_n) {                    /* di Diikuti / Saved: L R ganti tab di dalamnya */
+        sub_i = (sub_i + ((k & PSP_CTRL_RTRIGGER) ? 1 : sub_n - 1)) % sub_n;
+        sub_go = 1;
+        return 1;
+    }
     tab = (tab + ((k & PSP_CTRL_RTRIGGER) ? 1 : P_COUNT - 1)) % P_COUNT;
     slide = (k & PSP_CTRL_RTRIGGER) ? 1 : -1;
     memcpy(old_screen, vram[back ^ 1], sizeof(old_screen));   /* layar yang sedang tampil */
@@ -1082,12 +1101,12 @@ static void queue(int index) {
 }
 
 /* 1 jika X ditahan setengah detik */
-static int long_press(void) {
+static int held_for(unsigned int button_) {
     SceCtrlData pad;
     int i;
     for (i = 0; i < 25; i++) {
         sceCtrlPeekBufferPositive(&pad, 1);
-        if (!(pad.Buttons & PSP_CTRL_CROSS)) return 0;
+        if (!(pad.Buttons & button_)) return 0;
         sceKernelDelayThread(20 * 1000);
     }
     return 1;
@@ -1160,7 +1179,8 @@ static void results(void) {
                   : !strcmp(last, "@res") ? _(CONTINUE_W) : !strcmp(last, "@off") ? _(OFFLINE)
                   : !strcmp(last, "@ch") ? _(CHANNEL) : !strcmp(last, "@q") ? _(QUEUE)
                   : !strcmp(last, "@subs") ? _(FOLLOWING) : !strcmp(last, "@rel") ? _(RELATED)
-                  : !strcmp(last, "@pl") ? "Playlist" : last);
+                  : !strcmp(last, "@pl") ? "Playlist" : !strcmp(last, "@fav") ? _(FAV_SONGS)
+                  : !strcmp(last, "@live") ? _(LIVE_T) : last);
         rect(ax, ay, 232, 58, ACC);
         for (i = 0; i < n && base + i < count; i++) {
             int cx = 8 + (i % 2) * 236, cy = top + (i / 2) * step;
@@ -1178,12 +1198,16 @@ static void results(void) {
             fill(cx + 94, cy + 28, 80, 6, GREY);
         }
         x = pill(8, "X", _(PLAY));
-        x = pill(x, "[]", _(FOLLOW_SHORT));
+        x = pill(x, "[]", !strcmp(last, "@music") || !strcmp(last, "@fav") ? _(FAV_SHORT) : _(FOLLOW_SHORT));
+        if (sub_n) x = pill(x, "L/R", "Tab");
         if (root) pill(pill(x, "L/R", "Tab"), "START", _(NEW));
         else pill(x, "O", _(BACK));
         pill_y = 232;
         pill(pill(8, "/\\", _(CHANNEL)), "SELECT", !strcmp(last, "@off") ? _(DELETE) : _(DOWNLOAD));
-        text(472 - width(_(HOLD_X)), 238, GREY, _(HOLD_X));
+        {
+            const char *tip = !strcmp(last, "@music") ? _(HOLD_SQ) : _(HOLD_X);
+            text(472 - width(tip), 238, GREY, tip);
+        }
         pill_y = 252;
         flip();
         k = input();
@@ -1211,8 +1235,33 @@ static void results(void) {
             if (sel >= count - 1) pend_start();
             if (sel >= count + (pend >= 0 ? 6 : 0)) sel = count + (pend >= 0 ? 6 : 0) - 1;
         }
-        if (k & PSP_CTRL_SQUARE) follow(sel);
-        if ((k & PSP_CTRL_CROSS) && long_press()) {
+        if ((k & PSP_CTRL_SQUARE) && !strcmp(last, "@music") && held_for(PSP_CTRL_SQUARE)) {
+            int n_ = sub_n;
+            release();
+            sub_n = 0;
+            strcpy(last, "@fav");
+            count = at_end = 0;
+            fetch();
+            if (count) results();
+            else message(_(NOTHING));
+            sub_n = n_;
+            strcpy(last, "@music");
+            count = at_end = sel = 0;
+            fetch();
+            root = 1;
+            release();
+            continue;
+        }
+        if ((k & PSP_CTRL_SQUARE) && (!strcmp(last, "@music") || !strcmp(last, "@fav"))) {
+            char cmd[16];
+            unsigned char r = 2;
+            int s;
+            sprintf(cmd, "F %d\n", sel);
+            if ((s = request(cmd)) >= 0) { got = 0; recv_wait(s, &r, 1); sceNetInetClose(s); }
+            message(r == 1 ? _(FAV_ADD) : r == 0 ? _(FAV_DEL) : _(FAILED));
+            if (!strcmp(last, "@fav")) { count = at_end = sel = 0; fetch(); }
+        } else if (k & PSP_CTRL_SQUARE) follow(sel);
+        if ((k & PSP_CTRL_CROSS) && held_for(PSP_CTRL_CROSS)) {
             queue(sel);
             if (!strcmp(last, "@q")) { count = at_end = 0; fetch(); sel = 0; }
             continue;
@@ -1279,12 +1328,15 @@ static void menu(const char *head, const char **item, int n, int sel);
 /* buka daftar video khusus; "@rel 3" dikirim sekali, lalu disebut "@rel" */
 static void open_list(const char *what) {
     char *space;
+    int n_ = sub_n;
+    sub_n = 0;
     strcpy(last, what);
     count = at_end = 0;
     fetch();
     if ((space = strchr(last, ' '))) *space = 0;
     if (count) results();
     else message(reason(_(EMPTY)));
+    sub_n = n_;
 }
 
 /* ambil ulang daftar playlist sampai nomor sel tersedia */
@@ -1295,10 +1347,17 @@ static void load_playlists(const char *what, int sel) {
 }
 
 /* kisi 3x2 kartu playlist dengan thumbnail gabungan 4 video */
+static void empty_tab(const char *msg);
+static void hub(int kind);
+
 static void playlist_screen(const char *what) {
     int sel = 0, i, own = tab, saved = !strcmp(what, "@plsaved");
     load_playlists(what, 0);
-    if (!count) { message(saved ? _(NO_SAVED_PL) : reason(_(EMPTY))); return; }
+    if (!count) {
+        if (sub_n) empty_tab(saved ? _(NO_SAVED_PL) : _(EMPTY));
+        else message(saved ? _(NO_SAVED_PL) : reason(_(EMPTY)));
+        return;
+    }
     ax = 6; ay = 34;
     while (running && count) {
         unsigned int k;
@@ -1321,6 +1380,7 @@ static void playlist_screen(const char *what) {
             text(cx + 6, cy + 91, GREY, t);
         }
         pill(pill(pill(8, "X", _(OPEN)), "[]", saved ? _(DELETE) : _(SAVE_PL)), "O", _(BACK));
+        if (sub_n) pill(360, "L/R", "Tab");
         flip();
         k = input();
         if (switch_tab(k)) return;
@@ -1365,25 +1425,7 @@ static void do_search(void) {
 
 /* isi Pustaka: unduhan, playlist tersimpan, antrean */
 static void vault(void) {
-    const char *item[3];
-    int sel = 0;
-    release();
-    while (running && tab == P_LIB) {
-        unsigned int k;
-        item[0] = _(DL_VIDEOS); item[1] = _(SAVED_PL); item[2] = _(QUEUE);
-        menu(_(VAULT), item, 3, sel);
-        flip();
-        k = key();
-        if (k & PSP_CTRL_UP) sel = (sel + 2) % 3;
-        if (k & PSP_CTRL_DOWN) sel = (sel + 1) % 3;
-        if (k & PSP_CTRL_CIRCLE) break;
-        if (!(k & PSP_CTRL_CROSS)) continue;
-        if (sel == 1) playlist_screen("@plsaved");
-        else open_list(sel == 0 ? "@off" : "@q");
-        ax = 8; ay = 34;
-        release();
-    }
-    release();
+    hub(1);
 }
 
 static void more(void) {
@@ -1689,74 +1731,109 @@ static void settings(void) {
 static int confirm(const char *what);
 static void open_list(const char *what);
 
-/* halaman Diikuti: tombol "Video terbaru" / "Channel" dan daftar channel */
-static void following(void) {
-    static char buf[4096], act[24], reply[128];
-    const char *item[40];
-    int value[40], n = 0, sel = -1, seg = 0, len, s, i, reload = 1;
-    char *p, *t;
+static void empty_tab(const char *msg) {
+    release();
+    while (running) {
+        unsigned int k;
+        begin(" ");
+        text(240 - width(msg) / 2, 130, GREY, msg);
+        pill(pill(8, "L/R", "Tab"), "O", _(BACK));
+        flip();
+        k = key();
+        if (switch_tab(k) || (k & PSP_CTRL_CIRCLE)) break;
+    }
+}
+
+/* daftar channel: foto, nama, tanggal upload terakhir atau tanda LIVE */
+static void follow_list(void) {
+    static char act[24], reply[128];
+    int sel = 0, i, x, y, reload = 1;
     release();
     while (running) {
         unsigned int k;
         if (reload) {
-            reload = n = len = 0;
-            s = request("M subs\n");
-            if (s < 0) { message(_(NO_SERVER)); return; }
-            got = 0;
-            while (len < (int)sizeof(buf) - 1 && recv_wait(s, buf + len, 1)) len++;
-            sceNetInetClose(s);
-            buf[len] = 0;
-            for (p = strtok(buf, "\n"); p && n < 40; p = strtok(NULL, "\n")) {
-                if (!(t = strchr(p, '\t'))) continue;
-                *t++ = 0;
-                value[n] = atoi(p);
-                item[n++] = t;
-            }
-            if (sel >= n) sel = n - 1;
+            reload = 0;
+            strcpy(last, "@follow");
+            count = at_end = 0;
+            notice(_(FOLLOWING), _(PLEASE_WAIT));
+            do fetch(); while (running && !at_end && count && count < 42);
+            if (!count) { empty_tab(_(NO_FOLLOW)); return; }
+            if (sel >= count) sel = count - 1;
         }
         begin(_(FOLLOWING));
-        for (i = 0; i < 2; i++) {
-            const char *label = i ? _(CHANNEL) : _(NEWEST);
-            int x = 8 + i * 236;
-            if (sel < 0 && seg == i) rect(x - 2, 32, 232, 28, WHITE);
-            rect(x, 34, 228, 24, i == seg ? ACC : CARD);
-            text(x + 114 - width(label) / 2, 42, WHITE, label);
+        for (i = sel / 5 * 5; i < count && i < sel / 5 * 5 + 5; i++) {
+            char who[161], *when;
+            int top = 34 + (i % 5) * 42;
+            strcpy(who, name[i]);
+            if ((when = strchr(who, '\n'))) *when++ = 0;
+            if (i == sel) rect(6, top - 2, 468, 42, ACC);
+            rect(8, top, 464, 38, CARD);
+            if (thumb[i][TH / 2 * TW + TW / 2]) {
+                picture(16, top + 4, 30, 30, i);
+                for (y = 0; y < 30; y++)                 /* potong jadi bulat */
+                    for (x = 0; x < 30; x++)
+                        if ((2 * x - 29) * (2 * x - 29) + (2 * y - 29) * (2 * y - 29) > 900)
+                            vram[back][(top + 4 + y) * 512 + 16 + x] = CARD;
+            } else {
+                char first[2] = { who[0], 0 };
+                rect(16, top + 4, 30, 30, ACC);
+                text(28, top + 15, WHITE, first);
+            }
+            text(58, top + 9, WHITE, who);
+            if (prog[i]) {
+                rect(58, top + 21, 38, 14, 0xFF2222DDu);
+                text(63, top + 24, WHITE, "LIVE");
+            } else if (when) text(58, top + 25, GREY, when);
         }
-        for (i = (sel < 0 ? 0 : sel / 8 * 8); i < n && i < (sel < 0 ? 0 : sel / 8 * 8) + 8; i++) {
-            int y = 66 + (i % 8) * 22;
-            if (i == sel) rect(6, y - 2, 468, 23, ACC);
-            rect(8, y, 464, 19, CARD);
-            text(18, y + 6, WHITE, item[i]);
-        }
-        if (!n) text(18, 74, GREY, _(NO_FOLLOW));
-        pill(pill(pill(8, "X", _(SELECT_)), "[]", _(UNFOLLOW)), "O", _(BACK));
+        pill(pill(pill(pill(8, "X", _(SELECT_)), "[]", _(UNFOLLOW)), "L/R", "Tab"), "O", _(BACK));
         flip();
         k = key();
-        if (k & PSP_CTRL_CIRCLE) break;
-        if (sel < 0 && (k & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT))) seg ^= 1;
-        if ((k & PSP_CTRL_DOWN) && sel < n - 1) { sel++; seg = 1; }
-        if ((k & PSP_CTRL_UP) && sel >= 0) sel--;
-        if ((k & PSP_CTRL_SQUARE) && sel >= 0 && confirm(_(Q_UNFOLLOW))) {
-            sprintf(act, "berhenti %d", value[sel]);
+        if (switch_tab(k) || (k & PSP_CTRL_CIRCLE)) return;
+        if ((k & PSP_CTRL_UP) && sel > 0) sel--;
+        if ((k & PSP_CTRL_DOWN) && sel < count - 1) sel++;
+        if ((k & PSP_CTRL_SQUARE) && confirm(_(Q_UNFOLLOW))) {
+            sprintf(act, "berhenti %d", sel);
             ask(act, reply);
             reload = 1;
+            release();
         }
-        if (!(k & PSP_CTRL_CROSS)) continue;
-        if (sel < 0 && seg) { if (n) sel = 0; continue; }
-        if (sel < 0) {                          /* 4 video terbaru tiap channel */
-            strcpy(last, "@subs");
-            count = at_end = 0;
-            fetch();
-            if (count) results();
-            else message(reason(_(NO_FOLLOW)));
-        } else {
-            sprintf(act, "buka %d", value[sel]);
+        if (k & PSP_CTRL_CROSS) {
+            sprintf(act, "buka %d", sel);
             ask(act, reply);
             if (!strcmp(reply, "OK")) open_list("@ch");
             else message(reason(_(FAILED)));
+            reload = 1;                 /* daftar video menimpa daftar channel */
+            release();
         }
-        release();
     }
+}
+
+static void tab_list(const char *what, const char *empty) {
+    strcpy(last, what);
+    count = at_end = 0;
+    fetch();
+    if (count) results();
+    else empty_tab(empty);
+}
+
+/* kind 0 = Diikuti (Video, Following), 1 = Saved (Playlist, Unduhan, Antrean) */
+static void hub(int kind) {
+    sub_n = kind ? 3 : 2;
+    sub_i = 0;
+    sub_name[0] = kind ? "Playlist" : "Video";
+    sub_name[1] = kind ? _(DL_TAB) : _(FOLLOWING);
+    sub_name[2] = _(QUEUE);
+    while (running && tab == P_LIB) {
+        sub_go = 0;
+        release();
+        if (!kind) {
+            if (sub_i) follow_list();
+            else tab_list("@subs", _(NO_FOLLOW));
+        } else if (sub_i == 0) playlist_screen("@plsaved");
+        else tab_list(sub_i == 1 ? "@off" : "@q", _(EMPTY));
+        if (!sub_go) break;
+    }
+    sub_n = 0;
     release();
 }
 
@@ -1768,7 +1845,7 @@ static void library(void) {
         const char *title[6];
         unsigned int k;
         title[0] = _(FOLLOWING); title[1] = _(HISTORY); title[2] = _(CONTINUE_W);
-        title[3] = _(QUEUE); title[4] = _(GAMING); title[5] = _(VAULT);
+        title[3] = _(GAMING); title[4] = _(VAULT); title[5] = _(LIVE_T);
         glide(8 + (sel % 3) * 156, 34 + (sel / 3) * 108);
         begin(0);
         rect(ax, ay, 152, 104, WHITE);
@@ -1776,7 +1853,7 @@ static void library(void) {
             int x = 11 + (i % 3) * 156, y = 37 + (i / 3) * 108;
             rect(x, y, 146, 98, CARD);
             {
-                const Image_ *m[6] = { &UI_LIB_FAVORITE, &UI_LIB_HISTORY, &UI_LIB_CONTINUE, &UI_LIB_QUEUE, &UI_LIB_GAMING, &UI_LIB_VAULT };
+                const Image_ *m[6] = { &UI_LIB_FAVORITE, &UI_LIB_HISTORY, &UI_LIB_CONTINUE, &UI_LIB_GAMING, &UI_LIB_VAULT, &UI_LIB_LIVE };
                 draw_tint(m[i], x + 49, y + 16, ACC);
             }
             text(x + 73 - width(title[i]) / 2, y + 76, WHITE, title[i]);
@@ -1789,12 +1866,12 @@ static void library(void) {
         if (k & PSP_CTRL_RIGHT) sel = (sel + 1) % 6;
         if (k & (PSP_CTRL_UP | PSP_CTRL_DOWN)) sel = (sel + 3) % 6;
         if (k & PSP_CTRL_CROSS) {
-            if (sel == 0) following();
+            if (sel == 0) hub(0);
             else if (sel == 1) open_list("@his");
             else if (sel == 2) open_list("@res");
-            else if (sel == 3) open_list("@q");
-            else if (sel == 4) { strcpy(query, _(GAMING_Q)); search(); query[0] = 0; }
-            else vault();
+            else if (sel == 3) { strcpy(query, _(GAMING_Q)); search(); query[0] = 0; }
+            else if (sel == 4) hub(1);
+            else { notice(_(LIVE_T), _(PLEASE_WAIT)); open_list("@live"); }
             ax = 8; ay = 34;
         }
         if (k & PSP_CTRL_CIRCLE) tab = P_HOME;

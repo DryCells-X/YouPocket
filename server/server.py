@@ -389,6 +389,7 @@ def clean(text):
 DL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "unduhan")
 FILES["@off"] = os.path.join(DL, "daftar.json")
 FILES["@q"] = os.path.join(HERE, "antrean.json")
+FILES["@fav"] = os.path.join(HERE, "favorit.json")
 busy, subs, chan = set(), {}, [""]
 
 
@@ -519,10 +520,106 @@ def channel(text):
         return list(y.extract_info(chan[0] + "/videos", download=False)["entries"])
 
 
+def toggle_favorite(e):
+    """1 disimpan ke lagu favorit, 0 dihapus"""
+    with lock:
+        old = load("@fav")
+        rest = [x for x in old if x["id"] != e["id"]]
+        added = len(rest) == len(old)
+        store("@fav", [brief(e)] + rest if added else rest)
+    return added
+
+
+info_cache = {}     # url channel -> (waktu, data)
+
+
+def square(url):
+    """foto profil, dikirim 128x72 lalu digambar persegi di PSP"""
+    cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-i", url, "-vf", "scale=128:72",
+           "-frames:v", "1", "-pix_fmt", "yuvj420p", "-f", "mjpeg", "pipe:1"]
+    try:
+        return subprocess.run(cmd, capture_output=True, timeout=10).stdout
+    except subprocess.TimeoutExpired:
+        return b""
+
+
+def channel_info(c):
+    old = info_cache.get(c["url"])
+    if old and time.time() - old[0] < 900:
+        return old[1]
+    date, live, photo = "", False, b""
+    try:
+        with ydl(extract_flat=True, playlistend=1) as y:
+            info = y.extract_info(c["url"] + "/videos", download=False)
+        thumbs = info.get("thumbnails") or []
+        avatar = [t for t in thumbs if "avatar" in str(t.get("id"))] or \
+                 [t for t in thumbs if t.get("width") and t.get("width") == t.get("height")]
+        if avatar:
+            photo = square(avatar[-1]["url"])
+        feed = "https://www.youtube.com/feeds/videos.xml?channel_id=" + info["channel_id"]
+        with urllib.request.urlopen(feed, timeout=10) as r:
+            found = re.findall(r"<published>(\d{4})-(\d\d)-(\d\d)", r.read().decode("utf-8", "ignore"))
+        if found:
+            y_, m, d = max(found)
+            date = f"{d}/{m}/{y_}"
+    except Exception as err:
+        print("Info channel gagal:", c["nama"], err)
+    try:
+        live = any(x.get("live_status") == "is_live" for x in flat(c["url"] + "/streams", 3))
+    except Exception:
+        pass                                   # channel tanpa tab siaran
+    data = (date, live, photo)
+    info_cache[c["url"]] = (time.time(), data)
+    return data
+
+
+def follow_page(start):
+    chosen = read_list(LANGGANAN)[start:start + PAGE]
+    with ThreadPoolExecutor(PAGE) as pool:
+        found = list(pool.map(channel_info, chosen))
+    data = bytes([len(chosen)])
+    for c, (date, live, photo) in zip(chosen, found):
+        title = f"{clean(c['nama'])}\n{date}".encode("utf-8")
+        data += struct.pack("<160s8sBI", title[:159], b"", int(live), len(photo)) + photo
+    return data
+
+
+LIVE_Q = ["live", "live indonesia", "прямой эфир", "live deutsch", "ライブ配信"]
+
+
+def live_list():
+    """siaran dari channel yang diikuti, lalu siaran populer sesuai bahasa"""
+    saved = read_list(BAHASA)
+    n = saved[0] if saved and 0 <= saved[0] < len(LIVE_Q) else 1
+
+    def on_air(c):
+        try:
+            return [dict(brief(x), channel=c["nama"], duration=0)
+                    for x in flat(c["url"] + "/streams", 3) if x.get("live_status") == "is_live"]
+        except Exception:
+            return []
+
+    with ThreadPoolExecutor(4) as pool:
+        mine = [e for group in pool.map(on_air, read_list(LANGGANAN)[:20]) for e in group]
+    url = "https://www.youtube.com/results?sp=EgJAAQ%253D%253D&search_query=" + urllib.parse.quote(LIVE_Q[n])
+    other = [dict(brief(x), duration=0) for x in flat(url, 30)
+             if x.get("id") and (x.get("live_status") == "is_live" or not x.get("duration"))]
+    ids = {e["id"] for e in mine}
+    return mine + [e for e in other if e["id"] not in ids]
+
+
 def page(start, text):
     global query, entries
+    if text == "@follow":
+        return follow_page(start)
     with lock:
-        if text == "@subs":
+        if text == "@live":
+            if start == 0 or text != query:
+                query, entries = text, live_list()
+        elif text == "@fav":
+            if start == 0 or text != query:
+                query, entries = text, load("@fav")
+        elif text == "@subs":
             if start == 0 or text != query:
                 query, entries = text, video_baru(4, 30)      # 4 terbaru per channel
         elif text.startswith("@plq "):                        # hasil cari playlist
@@ -917,7 +1014,7 @@ def client(conn):
                 start, _, text = arg.partition(" ")
                 print("Mencari:", text, "dari", start)
                 conn.sendall(page(int(start), text))
-            elif cmd in ("P", "D", "Q", "L"):
+            elif cmd in ("P", "D", "Q", "L", "F"):
                 parts = arg.split()
                 nums = [int(x) for x in parts[:3]]
                 if not nums or not 0 <= nums[0] < len(entries):
@@ -925,6 +1022,9 @@ def client(conn):
                 e = entries[nums[0]]
                 if cmd == "L":
                     conn.sendall(sub_list(e).encode())
+                    return
+                if cmd == "F":
+                    conn.sendall(bytes([toggle_favorite(e)]))
                     return
                 if cmd == "Q":
                     conn.sendall(bytes([toggle_queue(e)]))
