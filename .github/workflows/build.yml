@@ -5,9 +5,9 @@ jobs:
     runs-on: ubuntu-latest
     container: pspdev/pspdev:latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: make -C psp
-      - uses: uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v5
         with:
           name: YouPocket
           path: |
