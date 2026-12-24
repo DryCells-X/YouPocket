@@ -16,7 +16,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
-VERSI = "1.8.6"
+VERSI = "1.8.7"
 PORT = 8000
 PAGE = 6
 FPS = 15
@@ -322,8 +322,8 @@ def account(action):
             musik = not (now.get("musik") or query == "@plm")
             write_list(SIMPANAN, ([dict(p, musik=musik)] + [x for x in old if x["id"] != p["id"]])[:60])
         return "MUSIK" if musik else "VIDEO"
-    if action.startswith("buka "):
-        key = action[5:]
+    if action.startswith("pakai "):
+        key = action[6:]
         with lock:
             if key in lists:
                 query, entries = key, lists[key]
@@ -334,6 +334,13 @@ def account(action):
     if action.startswith("ikuti "):
         lists.pop("@subs", None)
         return ikuti(entries[int(action[6:])])
+    if action.startswith("buka "):             # video dari channel yang diikuti
+        old = read_list(LANGGANAN)
+        n = int(action[5:])
+        if not 0 <= n < len(old):
+            return "GAGAL"
+        chan[0] = old[n]["url"]
+        return "OK"
     if action.startswith("berhenti "):
         with lock:
             lists.pop("@subs", None)
