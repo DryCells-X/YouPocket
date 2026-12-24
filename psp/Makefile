@@ -9,4 +9,5 @@ PSPSDK = $(shell psp-config --pspsdk-path)
 PSP_EBOOT_TITLE = YouPocket
 PSP_EBOOT_ICON = ICON0.PNG
 PSP_EBOOT_PIC1 = PIC1.PNG
+LDFLAGS = -Wl,-u,sceUtilityGetSystemParamInt -Wl,-u,sceNetInetGetErrno
 include $(PSPSDK)/lib/build.mak
