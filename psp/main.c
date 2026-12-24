@@ -26,7 +26,7 @@ PSP_MODULE_INFO("YouPocket", 0, 1, 4);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
-#define VERSI     "1.8.7"
+#define VERSI     "1.8.8"
 #define SAMPLES   2944
 #define AUDIO_LEN (SAMPLES * 4)
 #define MAX_JPEG  (256 * 1024)
@@ -197,7 +197,11 @@ static int recv_all(int s, void *buf, int len) {
 }
 
 /* sambung ke server dan kirim satu baris perintah */
+static u64 load_t0;
+static int load_done, load_shown;
 static int request(const char *cmd) {
+    load_t0 = sceKernelGetSystemTimeWide();
+    load_done = load_shown = 0;
     struct sockaddr_in a;
     int s = sceNetInetSocket(AF_INET, SOCK_STREAM, 0);
     if (s < 0) return -1;
@@ -550,25 +554,23 @@ static void spinner(int cx, int cy, int t) {
 static int art_n = -1;                  /* thumbnail di layar muat */
 static void big_art(int x, int y, int w, int h);
 static int skel, quiet;
+/* progress bar: perkiraan dari waktu tunggu, lalu dari jumlah kartu yang sudah datang */
 static void load_screen(int t) {
-    if (skel) {
-        int i;
-        begin(skel == 1 ? 0 : "");
-        for (i = 0; i < 6; i++) {
-            int x = 8 + (i % 2) * 236, y = (skel == 3 ? 50 : 36) + (i / 2) * (skel == 3 ? 62 : 70);
-            unsigned int c = ((t / 6) & 1) ? 0xFF4A3838u : 0xFF3A2A2Au;
-            rect(x, y, 228, 54, CARD);
-            fill(x + 3, y + 3, 85, 48, c);
-            fill(x + 94, y + 12, 120, 6, c);
-            fill(x + 94, y + 28, 80, 6, c);
-        }
-        flip();
-        return;
-    }
-    begin("");
-    if (art_n >= 0) big_art(144, 50, 192, 108);
-    spinner(240, 196, t);
-    if (t > 100) text(240 - width(_(PLEASE_WAIT)) / 2, 224, WHITE, _(PLEASE_WAIT));   /* > 5 detik */
+    int ms = (int)((sceKernelGetSystemTimeWide() - load_t0) / 1000);
+    int p = 85 * ms / (ms + 2000);
+    char n[8];
+    (void)t;
+    if (load_done && 85 + load_done * 15 / 100 > p) p = 85 + load_done * 15 / 100;
+    if (p < load_shown) p = load_shown;          /* tidak pernah mundur */
+    load_shown = p;
+    begin(skel == 1 ? 0 : "");
+    if (!skel && art_n >= 0) big_art(144, 50, 192, 108);
+    else logo(168, 66, 3);
+    fill(100, 196, 280, 8, CARD);
+    fill(100, 196, 280 * p / 100, 8, ACC);
+    sprintf(n, "%d%%", p);
+    text(240 - width(n) / 2, 212, WHITE, n);
+    if (ms > 5000) text(240 - width(_(PLEASE_WAIT)) / 2, 230, GREY, _(PLEASE_WAIT));
     flip();
 }
 
@@ -1068,6 +1070,7 @@ static void fetch(void) {
                 !recv_wait(s, &len, 4) || len > MAX_JPEG || !recv_wait(s, jpg, len)) break;
             if (len) draw_thumb(thumb[count], jpg, len);
             count++;
+            load_done = (i + 1) * 100 / n;
         }
     }
     skel = 0;
