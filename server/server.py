@@ -17,7 +17,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
-VERSI = "1.8.10"
+VERSI = "1.8.11"
 PORT = 8000
 PAGE = 6
 FPS = 15
