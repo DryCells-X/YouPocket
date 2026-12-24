@@ -24,13 +24,28 @@ FPS = 15
 AUDIO_LEN = 2944 * 4
 COOKIES = os.path.expanduser("~/YouPocket/cookies.txt")   # opsional
 
-lock = threading.Lock()
+lock = threading.Lock()          # ubah file data; hanya dipegang sebentar
+page_lock = threading.Lock()     # susun daftar; boleh lama. Urutan: page_lock lalu lock
 query, entries = None, []   # pencarian terakhir
 urls = {}                   # cache alamat video: url -> (waktu, hasil)
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "data")           # semua .json dan .txt
 os.makedirs(DATA, exist_ok=True)
 FILES = {"@his": os.path.join(DATA, "riwayat.json")}
+
+
+def tulis_json(path, data):
+    """Tulis ke file sementara lalu ganti, supaya file lama tidak terpotong."""
+    tmp = f"{path}.{threading.get_ident()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
 def load(key):
@@ -42,8 +57,7 @@ def load(key):
 
 
 def store(key, items):
-    with open(FILES[key], "w", encoding="utf-8") as f:
-        json.dump(items[:100], f)
+    tulis_json(FILES[key], items[:100])
 
 
 galat = ""                  # kode kesalahan terakhir, ditanyakan PSP lewat "C galat"
@@ -136,8 +150,7 @@ def save_position(e, sec, finished):
             data[e["id"]] = int(sec)
         else:
             return
-        with open(POSISI, "w", encoding="utf-8") as f:
-            json.dump(dict(list(data.items())[-200:]), f)
+        tulis_json(POSISI, dict(list(data.items())[-200:]))
 
 
 def update_ytdlp():
@@ -169,8 +182,7 @@ def read_list(path):
 
 
 def write_list(path, items):
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(items, f)
+    tulis_json(path, items)
 
 
 # topik beranda (tanpa musik) per bahasa: 0 EN, 1 ID, 2 RU, 3 DE, 4 JA
@@ -239,7 +251,7 @@ BAHASA = os.path.join(DATA, "bahasa.json")
 
 
 def set_language(n):
-    with lock:
+    with page_lock, lock:
         if read_list(BAHASA) != [n, VERSI]:
             write_list(BAHASA, [n, VERSI])
             if os.path.isfile(MUSIK):
@@ -330,7 +342,7 @@ def account(action):
         return "MUSIK" if musik else "VIDEO"
     if action.startswith("pakai "):
         key = action[6:]
-        with lock:
+        with page_lock:
             if key in lists:
                 query, entries = key, lists[key]
                 return "OK"
@@ -364,7 +376,7 @@ def account(action):
     if action == "galat":
         return galat or "-"
     if action == "riwayat":
-        with lock:
+        with page_lock, lock:
             store("@his", [])
             lists.clear()
             for path in (SARAN, SARAN + ".lama", MUSIK, CARI, STATISTIK):
@@ -381,13 +393,13 @@ def account(action):
             return str(positions().get(entries[int(n)]["id"], 0))
         return "0"
     if action == "segar":
-        with lock:
+        with page_lock:
             fresh = build_home()
             if query == "@home":
                 query, entries = None, []
         return "Saran diperbarui." if fresh else "Gagal memperbarui saran."
     if action == "segar_musik":
-        with lock:
+        with page_lock:
             fresh = build_music()
             if query == "@music":
                 query, entries = None, []
@@ -711,7 +723,7 @@ def tayang(n):
 
 def page(start, text):
     global query, entries
-    with lock:
+    with page_lock:
         if text == "@subs":
             if start == 0 or text != query:
                 found = video_baru(4, 30)             # 4 terbaru per channel,
@@ -1158,8 +1170,7 @@ def daftar_channel():
     with ThreadPoolExecutor(4) as pool:
         fresh = list(pool.map(lambda c: meta_channel(c["url"], meta.get(c["url"], {})), subs_list))
     with lock:
-        with open(META, "w", encoding="utf-8") as f:
-            json.dump({c["url"]: m for c, m in zip(subs_list, fresh)}, f)
+        tulis_json(META, {c["url"]: m for c, m in zip(subs_list, fresh)})
     rows = sorted(enumerate(zip(subs_list, fresh)), key=lambda r: r[1][1].get("ts") or 0, reverse=True)
     data = bytes([len(rows)])
     for i, (c, m) in rows:
