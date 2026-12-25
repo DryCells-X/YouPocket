@@ -13,3 +13,5 @@ jobs:
           path: |
             psp/EBOOT.PBP
             psp/server.txt
+            server/server.py
+            CHANGELOG.md
