@@ -17,7 +17,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
-VERSI = "1.8.12"
+VERSI = "1.9"
 PORT = 8000
 PAGE = 6
 FPS = 15
@@ -68,6 +68,9 @@ def catat_galat(err):
     t = str(err).lower()
     if "sign in to confirm" in t:
         galat = "bot"
+    elif any(x in t for x in ("video unavailable", "private video", "has been removed",
+                              "not available")) and "format" not in t:
+        galat = "gone"
     elif "no suitable extractor" in t or "unable to extract" in t:
         galat = "ytdlp"
     elif any(x in t for x in ("resolve", "timed out", "network", "getaddrinfo",
@@ -487,6 +490,15 @@ UMUR = [(31536000, ("y ago", "tahun lalu", "г. назад", "J.", "年前")),
         (60, ("m ago", "menit lalu", "мин. назад", "Min.", "分前"))]
 
 
+BARU = ("NEW", "BARU", "НОВОЕ", "NEU", "NEW")
+
+
+def label_baru(e):
+    """Diunggah kurang dari 7 hari lalu dan belum pernah diputar."""
+    ts = e.get("timestamp")
+    return bool(ts) and time.time() - ts < 7 * 86400 and all(x["id"] != e.get("id") for x in load("@his"))
+
+
 def umur(ts):
     """timestamp -> "2 hari lalu" sesuai bahasa; kosong jika tidak diketahui"""
     if not ts:
@@ -561,6 +573,20 @@ def write_srt(items, start):
     return path if n else None
 
 
+def bab(e):
+    """[(detik, judul)]: dari <id>.chap.json untuk unduhan, dari yt-dlp untuk streaming."""
+    local = e.get("file") or os.path.join(DL, e["id"] + ".mp4")
+    if os.path.isfile(local):
+        try:
+            with open(os.path.join(DL, e["id"] + ".chap.json"), encoding="utf-8") as f:
+                return [(int(d), str(j)) for d, j in json.load(f)]
+        except (OSError, ValueError, TypeError):
+            return []
+    resolve(e["url"])
+    return [(int(c.get("start_time") or 0), c.get("title") or "")
+            for c in subs.get(e["url"], {}).get("chapters") or []]
+
+
 def download(e, height=360):
     vid = e["id"]
     try:
@@ -579,6 +605,9 @@ def download(e, height=360):
             info = y.extract_info(e["url"], download=True)
         with open(os.path.join(DL, vid + ".sub.json"), "w", encoding="utf-8") as f:
             json.dump({w: cues(info, w) for w in ("id", "en")}, f)
+        with open(os.path.join(DL, vid + ".chap.json"), "w", encoding="utf-8") as f:
+            json.dump([(int(c.get("start_time") or 0), c.get("title") or "")
+                       for c in info.get("chapters") or []], f)
         image = thumbnail(vid)
         with open(os.path.join(DL, vid + ".jpg"), "wb") as f:
             f.write(image)
@@ -601,7 +630,7 @@ def toggle_download(e, height=0):
     with lock:
         old = load("@off")
         if any(x["id"] == vid for x in old):
-            for ext in (".mp4", ".sub.json", ".jpg"):
+            for ext in (".mp4", ".sub.json", ".jpg", ".chap.json"):
                 try:
                     os.remove(os.path.join(DL, vid + ext))
                 except OSError:
@@ -800,6 +829,9 @@ def page(start, text):
         sec = int(e.get("duration") or 0)
         dur = "LIVE" if e.get("live_status") == "is_live" else durasi(e)
         age = umur(e.get("timestamp"))
+        if age and label_baru(e):
+            lang = bahasa_aktif()
+            age = f"{BARU[lang if lang in range(5) else 0]} - {age}"
         if e.get("live_status") == "is_upcoming":
             dur, age = "SOON", teks_tayang(e)
         if "pl" in e:                       # playlist: kolom durasi berisi jumlah video
@@ -969,10 +1001,8 @@ def info_putar(e):
     try:
         if not os.path.isfile(local):
             resolve(e["url"])
-            info = subs.get(e["url"], {})
-            for c in (info.get("chapters") or [])[:60]:
-                title = cut(c.get("title"), 60)
-                rows.append(f"B\t{int(c.get('start_time') or 0)}\t{title}")
+        for detik, judul in bab(e)[:60]:
+            rows.append(f"B\t{detik}\t{cut(judul, 60)}")
         rows += [f"S\t{int(a)}\t{int(b)}" for a, b in sponsor(e["id"])[:20]]
         url = subs.get(e.get("url"), {})
         url = url.get("channel_url") or url.get("uploader_url")
@@ -1190,12 +1220,7 @@ def daftar(kind, arg):
     rows = []
     if kind == "bab":
         e = entries[int(arg)]
-        src = e.get("file") or os.path.join(DL, e["id"] + ".mp4")
-        if not os.path.isfile(src):
-            resolve(e["url"])
-            for c in subs.get(e["url"], {}).get("chapters") or []:
-                s = int(c.get("start_time") or 0)
-                rows.append((s, f"{s // 60}:{s % 60:02d}  {c.get('title') or ''}"))
+        rows = [(d, f"{d // 60}:{d % 60:02d}  {j}") for d, j in bab(e)]
     elif kind == "subs":
         rows = [(i, c["nama"]) for i, c in enumerate(read_list(LANGGANAN))]
     elif kind == "stat":
