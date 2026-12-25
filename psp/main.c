@@ -26,7 +26,7 @@ PSP_MODULE_INFO("YouPocket", 0, 1, 4);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
-#define VERSI     "1.8.12"
+#define VERSI     "1.9"
 #define SAMPLES   2944
 #define AUDIO_LEN (SAMPLES * 4)
 #define MAX_JPEG  (256 * 1024)
@@ -138,7 +138,8 @@ static void overlay(int index, int frames, int paused);
 static void save_settings(void);
 static void seek_anim(void);
 static unsigned int seek_len;          /* gambar terakhir, ditahan saat melompat */
-static int seek_dir, seek_tick, seek_idx;
+static int seek_dir, seek_tick, seek_idx, seek_by;
+#define JEDA_LOMPAT 700000              /* mikrodetik setelah tekan terakhir */
 
 static void volume_box(void);
 static void nosub_box(void);
@@ -589,7 +590,7 @@ static void notice(const char *head, const char *body) {
 
 static void message(const char *m) {
     int bad = m == _(NO_SERVER) || m == _(PLAY_FAILED) || m == _(FAILED) || m == _(SAVE_FAIL) || m == _(NO_SUB) ||
-              m == _(E_BOT) || m == _(E_YTDLP) || m == _(E_NET) || m == _(NET_FAIL);
+              m == _(E_BOT) || m == _(E_YTDLP) || m == _(E_NET) || m == _(E_GONE) || m == _(NET_FAIL);
     int empty = m == _(EMPTY) || m == _(EMPTY_TAB) || m == _(NO_FOLLOW);
     int type = 1;
     const char *label = _(BACK);
@@ -785,7 +786,7 @@ static void seek_anim(void) {
         if (seek_dir) arrow(215 + i * 20, 112, seek_dir, col);
         else rect(214 + i * 20, 116, 10, 10, col);
     }
-    if (seek_dir) sprintf(t, "%c%ds", seek_dir > 0 ? '+' : '-', lompat);
+    if (seek_dir) sprintf(t, "%c%ds", seek_dir > 0 ? '+' : '-', seek_by);
     else if (seek_sub == 2) sprintf(t, "SponsorBlock");
     else if (seek_sub) sprintf(t, "Sub %s", subtitle ? sub_code : "OFF");
     else sprintf(t, "%s", hemat ? "180p" : "272p");
@@ -966,6 +967,7 @@ static const char *reason(const char *fallback) {
     if (!strcmp(r, "bot")) return _(E_BOT);
     if (!strcmp(r, "ytdlp")) return _(E_YTDLP);
     if (!strcmp(r, "net")) return _(E_NET);
+    if (!strcmp(r, "gone")) return _(E_GONE);
     return fallback;
 }
 
@@ -1175,6 +1177,8 @@ static int play(int index) {
     char cmd[48];
     int now, s, ab = 0, frames = 0, paused = 0, next = -1, stopped = 0;
     u64 ui_until = 0;                   /* kontrol terlihat sampai waktu ini */
+    int tumpuk = 0;                     /* total lompatan yang belum dijalankan */
+    u64 tumpuk_at = 0;
     unsigned int len = 0, shown = 0;
 
     seek_idx = index;
@@ -1196,6 +1200,10 @@ static int play(int index) {
         sceCtrlPeekBufferPositive(&pad, 1);
         hit = pad.Buttons & ~held;
         held = pad.Buttons;
+        if ((hit & PSP_CTRL_CIRCLE) && tumpuk) {      /* O membatalkan lompatan */
+            tumpuk = 0; hit &= ~PSP_CTRL_CIRCLE;
+            if (paused) show_frame(jpg, shown, index, frames, 1);
+        }
         if (hit & PSP_CTRL_CIRCLE) { stopped = 1; break; }
         if (hit & ~PSP_CTRL_TRIANGLE) ui_until = sceKernelGetSystemTimeWide() + UI_HIDE_US;
         if (tidur_habis && sceKernelGetSystemTimeWide() >= tidur_habis) {
@@ -1204,10 +1212,17 @@ static int play(int index) {
         }
         now = start_at + elapsed(frames);
         if ((hit & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) && seconds(dur[index])) {
-            now += (hit & PSP_CTRL_RIGHT) ? lompat : -lompat;
-            if (now > seconds(dur[index]) - 5) now = seconds(dur[index]) - 5;
-            start_at = now > 0 ? now : 0;
-            seek_dir = (hit & PSP_CTRL_RIGHT) ? 1 : -1;
+            tumpuk += (hit & PSP_CTRL_RIGHT) ? lompat : -lompat;
+            if (now + tumpuk > seconds(dur[index]) - 5) tumpuk = seconds(dur[index]) - 5 - now;
+            if (now + tumpuk < 0) tumpuk = -now;
+            tumpuk_at = sceKernelGetSystemTimeWide() + JEDA_LOMPAT;
+            seek_dir = tumpuk < 0 ? -1 : 1;
+            seek_by = tumpuk < 0 ? -tumpuk : tumpuk;
+            seek_tick = frames;
+            if (paused && shown) show_frame(jpg, shown, index, tumpuk ? -2 : frames, 1);
+        }
+        if (tumpuk && sceKernelGetSystemTimeWide() >= tumpuk_at) {
+            start_at = now + tumpuk > 0 ? now + tumpuk : 0;
             if (shown) seek_len = shown;
             next = index;                     /* putar ulang dari posisi baru */
             break;
@@ -1283,7 +1298,8 @@ static int play(int index) {
         seek_len = 0;
         frames++;
         if (frames == 1) ui_until = sceKernelGetSystemTimeWide() + UI_HIDE_US;
-        show_frame(jpg, len, index, sceKernelGetSystemTimeWide() < ui_until ? frames : -1, 0);
+        seek_tick = frames;
+        show_frame(jpg, len, index, tumpuk ? -2 : sceKernelGetSystemTimeWide() < ui_until ? frames : -1, 0);
         if (vol_show) vol_show--;
         if (nosub_show) nosub_show--;
         sceAudioOutputPannedBlocking(channel, PSP_AUDIO_VOLUME_MAX / 10 * volume,
@@ -1720,7 +1736,15 @@ static int results(void) {
             run |= title(cx + 94, cy + 5, tw, name[v], v == sel, ms);
             clip_l = cx + 94; clip_r = cx + 94 + tw;
             text(cx + 94, cy + 35, GREY, chan_of[v]);
-            text(cx + 94, cy + 49, GREY, age_of[v]);
+            {
+                const char *sisa = strstr(age_of[v], " - ");   /* server: "BARU - 5 jam lalu" */
+                if (sisa) {
+                    int lw = width(_(NEW)) + 6;
+                    fill(cx + 94, cy + 46, lw, 13, ACC);
+                    text(cx + 97, cy + 49, 0xFF220E10u, _(NEW));
+                    text(cx + 100 + lw, cy + 49, GREY, sisa + 3);
+                } else text(cx + 94, cy + 49, GREY, age_of[v]);
+            }
             clip_l = clip_r = 0;
             fill(dx, cy + 38, dw, 13, !strcmp(dur[v], "LIVE") ? 0xFF2828C6u : is_soon(v) ? 0xFF20A8F0u : 0xFF000000u);
             text(dx + 3, cy + 41, is_soon(v) ? 0xFF101820u : WHITE, dur[v]);
@@ -1739,7 +1763,7 @@ static int results(void) {
             int m = 3;
             if (!root) t[m++] = (Tombol){ "O", _(BACK), 9 };
             if (root || sub_n) t[m++] = (Tombol){ "L/R", "Tab", 8 };
-            t[m++] = (Tombol){ "START", _(NEW), 2 };
+            t[m++] = (Tombol){ "START", !strcmp(last, "@ch") ? _(RELOAD) : _(NEW), 2 };
             footer(t, m);
         }
         flip();
@@ -1865,9 +1889,14 @@ static int results(void) {
             if (root) { notice(_(HOME), _(NEW_TIPS)); ask("segar", reply); }
             else if (!strcmp(last, "@music")) { notice(_(MUSIC), _(NEW_TIPS)); ask("segar_musik", reply); }
             kept_drop(last);
+            int lama = count, lama_end = at_end, lama_sel = sel;
             count = at_end = sel = 0;
             if (root) break;
             fetch();
+            if (!count && !strcmp(last, "@ch")) {   /* gagal: pakai lagi daftar lama */
+                count = lama; at_end = lama_end; sel = lama_sel;
+                message(reason(_(FAILED)));
+            }
             continue;
         }
         if (!root && (k & PSP_CTRL_CIRCLE)) break;

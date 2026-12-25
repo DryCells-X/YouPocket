@@ -71,6 +71,7 @@ X(LIBRARY, "Library", "Koleksi", "Коллекция", "Mediathek", "ライブ�
 X(CONTINUE_W, "Continue watching", "Lanjut Tonton", "Продолжить", "Weiterschauen", "続きを見る") \
 X(FIND, "Search", "Cari", "Найти", "Suchen", "検索") \
 X(NEW, "New", "Baru", "Новое", "Neu", "更新") \
+X(RELOAD, "Reload", "Muat ulang", "Обновить", "Neu laden", "更新") \
 X(PAUSE, "Pause", "Pause", "Пауза", "Pause", "停止") \
 X(YES, "Yes", "Ya", "Да", "Ja", "はい") \
 X(CANCEL, "Cancel", "Batal", "Отмена", "Abbrechen", "中止") \
@@ -132,7 +133,8 @@ X(SIZE_MEDIUM, "Medium", "Sedang", "Средний", "Mittel", "中") \
 X(SIZE_LARGE, "Large", "Besar", "Крупный", "Groß", "大") \
 X(E_BOT, "YouTube asks for login. Add cookies.", "YouTube minta login. Pasang cookies.", "YouTube просит вход. Добавьте cookies.", "YouTube will Login. Cookies hinzufügen.", "ログインが必要です。Cookieを追加") \
 X(E_YTDLP, "yt-dlp problem. Update and restart.", "yt-dlp bermasalah. Update lalu restart.", "Сбой yt-dlp. Обновите и перезапустите.", "yt-dlp-Fehler. Aktualisieren, neu starten.", "yt-dlpを更新して再起動") \
-X(E_NET, "No internet connection", "Tidak ada koneksi internet", "Нет подключения к интернету", "Keine Internetverbindung", "インターネット接続がありません") \
+X(E_NET, "Connection failed. Check your network.", "Koneksi gagal. Periksa jaringan Anda.", "Ошибка сети. Проверьте подключение.", "Keine Verbindung. Netzwerk prüfen.", "インターネット接続がありません") \
+X(E_GONE, "Video unavailable", "Video tidak tersedia", "Видео недоступно", "Video nicht verfügbar", "再生できませんでした") \
 X(R_CK_BROKEN, "Broken cookies. Import again.", "Cookies rusak, impor ulang.", "Cookies повреждены. Импортируйте снова.", "Cookies defekt. Neu importieren.", "Cookieが壊れています") \
 X(OPTIONS, "Options", "Opsi", "Параметры", "Optionen", "オプション") \
 X(CHAPTERS, "Chapters", "Chapter", "Главы", "Kapitel", "チャプター") \
